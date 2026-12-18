@@ -440,6 +440,7 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
         "inspect_board",
         "export_decision_markdown",
         "settle_decision",
+        "zoom_board",
     }
 
 

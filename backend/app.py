@@ -125,6 +125,9 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
             if log["id"] == entry["id"]:
                 log["result"] = result
                 break
+        # A camera move from zoom_board. The sync after it touches no items, so the camera stays where this puts it.
+        if "viewport" in result:
+            await hub.broadcast(session_id, {"type": "viewport", **result["viewport"]})
         return await hub.broadcast(
             session_id,
             {

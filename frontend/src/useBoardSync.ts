@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { buildSceneElements } from "./excalidrawBridge";
 import { diagramsReady, loadConverter, prepareDiagrams } from "./diagram";
-import { CAMERA_FIT, cameraTargets } from "./autoZoom";
+import { CAMERA_FIT, cameraTargets, moveCamera } from "./autoZoom";
 import { mergeTools, type DebugEvent } from "./logEvents";
 import type { EdgeRef } from "./excalidrawBridge";
 import type { Gesture } from "./gestures";
@@ -17,7 +17,7 @@ type Callbacks = {
 };
 
 // The board session: creates it on load, follows board_sync over the WebSocket, draws every
-// board change into Excalidraw and moves the camera to what the agent just touched.
+// board change into Excalidraw and moves the camera to what the agent just touched, or where zoom_board asks.
 export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record, receiveLogs, setEvents, setNotice, setErrorMsg }: Callbacks) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [board, setBoard] = useState<BoardState | null>(null);
@@ -32,6 +32,9 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
   const reportLogIdsRef = useRef<number[]>([]);
   // Bumped when Mermaid sources finish parsing, so the board is drawn with its diagrams.
   const [diagramsParsed, setDiagramsParsed] = useState(0);
+  // The WebSocket handler outlives renders, so it reads the canvas API through this ref.
+  const apiRef = useRef(excalidrawAPI);
+  apiRef.current = excalidrawAPI;
 
   useEffect(() => {
     if (!board || !excalidrawAPI || !canvasReady) return;
@@ -110,6 +113,8 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
         if (typeof msg.log_id === "number") reportLogIdsRef.current.push(msg.log_id);
         setBoard(msg.board);
         receiveLogs(msg.logs);
+      } else if (msg.type === "viewport" && apiRef.current) {
+        moveCamera(apiRef.current, msg);
       }
     };
     wsRef.current = ws;
