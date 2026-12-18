@@ -9,6 +9,7 @@ from backend.board import (
     BoardError,
     normalize_text,
     parse_shapes_json,
+    validate_fill,
     validate_icon,
     validate_mermaid,
     validate_shapes,
@@ -32,6 +33,7 @@ def operate(
     between=None,
     icon="",
     mermaid="",
+    fill="",
 ):
     board.require_session(session_id)
     if not title or not title.strip():
@@ -50,6 +52,7 @@ def operate(
         raise BoardError('shapes are only allowed with kind="sketch"')
     mermaid = validate_mermaid(mermaid, kind)
     icon = validate_icon(icon, kind)
+    fill = validate_fill(fill, kind)
     spans = board.resolve_spans(session_id, kind, spans)
     placement = board.resolve_placement(session_id, near_id, relation, between)
     if placement and spans:
@@ -74,6 +77,7 @@ def operate(
         placement=placement,
         icon=icon,
         mermaid=mermaid,
+        fill=fill,
     )
 
     edges = [
@@ -106,6 +110,7 @@ def build(runner, session_id):
         between: list[str] | None = None,
         icon: str = "",
         mermaid: str = "",
+        fill: str = "",
     ) -> dict:
         """Add one item (one call per shape). Keep titles to 1-4 words.
 
@@ -114,6 +119,8 @@ def build(runner, session_id):
         diagram (mermaid required), or sketch (shapes_json required).
         icon (on rectangle/ellipse/diamond/note/option): database, server, user, cloud,
         browser, mobile, check, warning, lock, api, queue, clock, gear, doc.
+        fill (on rectangle/ellipse/diamond/note/option): red, orange, yellow, green, blue,
+        purple, gray, or #rrggbb. Only when the user asks for a colour or to group items, never for status.
         status: assumed, open, or settled.
         Place with near_id + relation (left_of/right_of/above/below) or between=[id_a,id_b].
         For kind="diagram", pass Mermaid source in mermaid (flowchart, sequenceDiagram,
@@ -140,6 +147,7 @@ def build(runner, session_id):
             "between": between or [],
             "icon": icon,
             "mermaid": mermaid,
+            "fill": fill,
         }
 
         # A failed add shifts every id the agent might have guessed for later items, so say so.

@@ -1,8 +1,8 @@
 import { getCommonBounds } from "@excalidraw/excalidraw";
 import { anchor, facingSides } from "../arrowRouting";
 import { iconSkeletons, type IconName } from "../itemIcons";
-import { PALETTE, THEME } from "../theme";
-import type { BoardItem, ItemStatus } from "../types";
+import { THEME, statusStyle } from "../theme";
+import type { BoardItem } from "../types";
 
 // What a renderer in this folder gets for one item. buildSceneElements makes one per item.
 export type Box = { x: number; y: number; w: number; h: number };
@@ -29,24 +29,8 @@ export type SceneContext = {
 // that follow other items (lines between two items, frames).
 export type Renderer = (item: BoardItem, ctx: SceneContext) => void | (() => void);
 
-// Each status's colors. Assumed items read as tentative and flagged ones as a warning,
-// so both are dashed.
-export const STATUS_STYLE: Record<
-  ItemStatus,
-  {
-    strokeColor: string;
-    backgroundColor: string;
-    strokeStyle: "solid" | "dashed";
-    opacity: number;
-  }
-> = {
-  assumed: { strokeColor: PALETTE.slate.stroke, backgroundColor: PALETTE.slate.fill, strokeStyle: "dashed", opacity: 85 },
-  open: { strokeColor: PALETTE.amber.stroke, backgroundColor: PALETTE.amber.fill, strokeStyle: "solid", opacity: 100 },
-  settled: { strokeColor: PALETTE.green.stroke, backgroundColor: PALETTE.green.fill, strokeStyle: "solid", opacity: 100 },
-  flagged: { strokeColor: PALETTE.orange.stroke, backgroundColor: PALETTE.orange.fill, strokeStyle: "dashed", opacity: 100 },
-};
-
-export const statusStyle = (item: BoardItem) => STATUS_STYLE[item.status] ?? STATUS_STYLE.assumed;
+// Status colors live in the theme. Renderers import them from here with the rest.
+export { STATUS_STYLE, statusStyle } from "../theme";
 
 export const CARD_W = 264;
 export const CARD_H = 128;

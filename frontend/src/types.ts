@@ -47,6 +47,8 @@ export interface BoardItem {
   placement: { relation?: Relation; ids?: string[]; at?: number };
   // A built-in symbol drawn on the shape (itemIcons.ts), or "" for none.
   icon?: IconName | "";
+  // A custom background hex set by the agent or the canvas picker, or "" for the status fill.
+  fill?: string;
   // A diagram's Mermaid source, converted to native shapes in the browser (diagram.ts).
   mermaid?: string;
   created_at: number;

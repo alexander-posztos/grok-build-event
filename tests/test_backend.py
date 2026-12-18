@@ -6,6 +6,7 @@ import json
 from fastapi.testclient import TestClient
 from livekit.plugins.mazed._tools import run_tool, tool_schemas
 
+from backend.agent import board_snapshot
 from backend.app import affected_item_ids, create_app
 from backend.tools import add_item, draw_freehand, inspect_board
 
@@ -1148,3 +1149,48 @@ def test_icons_are_validated_persisted_and_replaced(tmp_path):
     assert [it.get("icon") for it in call("inspect_board")["items"]] == [None, "check"]
     # The icon lives in SQLite, so a fresh store over the same file reads it back.
     assert type(store)(store.db_path).get_item(sid, "n2")["icon"] == "check"
+
+
+def test_fills_map_names_pass_hex_and_clear(tmp_path):
+    _, app = make_client(tmp_path)
+    store = app.state.store
+    sid = store.create_session()["id"]
+    tools = app.state.runner.build_tools(sid)
+
+    def call(name, **args):
+        result = asyncio.run(run_tool(tools, {"name": name, "arguments": json.dumps(args)}))
+        return result["output"] if result["error"] else json.loads(result["output"])
+
+    assert call("add_item", title="Database", fill="Blue")["item"]["fill"] == "#a5d8ff"
+    assert call("add_item", title="Risk", kind="note", fill="#FF0000")["item"]["fill"] == "#ff0000"
+    assert call("add_item", title="Cache", kind="ellipse")["item"]["fill"] == ""
+    call("connect_items", from_id="Database", to_id="Cache")
+    for bad in ({"fill": "teal"}, {"fill": "#fff"}, {"fill": "none"}, {"fill": "red", "kind": "text"}, {"fill": 0}):
+        assert "fill" in call("add_item", title="Bad", **bad), bad
+    assert len(store.list_items(sid)) == 3
+
+    # Recolouring keeps the status, the arrows and the item's spot.
+    before = store.get_item(sid, "n3")
+    assert call("update_item", item_id="Cache", fill="green")["item"]["fill"] == "#b2f2bb"
+    after = store.get_item(sid, "n3")
+    assert (after["status"], after["placement"]) == (before["status"], before["placement"])
+    assert len(store.list_edges(sid)) == 1
+    assert "fill" in call("update_item", item_id="Cache", fill="mauve")
+    assert "only drawn on" in call("update_item", item_id="Cache", kind="text", fill="red")
+    assert [it.get("fill") for it in call("inspect_board")["items"]] == ["blue", "#ff0000", "green"]
+
+    assert call("update_item", item_id="Database", fill="none")["item"]["fill"] == ""
+    assert call("update_item", item_id="Risk", kind="text")["item"]["fill"] == ""
+    assert call("replace_item", item_id="Cache", title="Cache", kind="diamond", fill="purple")["item"]["fill"] == "#d0bfff"
+    assert type(store)(store.db_path).get_item(sid, "n3")["fill"] == "#d0bfff"
+    assert "- assumed: Cache, purple fill" in board_snapshot(store.get_board(sid))
+
+
+def test_fill_column_is_added_to_older_boards(tmp_path):
+    _, app = make_client(tmp_path)
+    store = app.state.store
+    sid = store.create_session()["id"]
+    store.add_item(sid, title="Old box")
+    with store._connect() as conn:
+        conn.execute("ALTER TABLE board_items DROP COLUMN fill")
+    assert type(store)(store.db_path).get_item(sid, "n1")["fill"] == ""

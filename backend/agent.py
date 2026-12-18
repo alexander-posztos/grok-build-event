@@ -10,7 +10,7 @@ from livekit import rtc
 from livekit.agents import ToolError
 from livekit.plugins import mazed
 
-from backend.board import SPAN_KINDS, BoardError
+from backend.board import SPAN_KINDS, BoardError, fill_name
 from backend.tools import TOOLS, inspect_board
 from backend.verify_loop import StepLimitReached, VerifyLoop, screen_status
 
@@ -151,10 +151,15 @@ Current board:
 {board}"""
 
 
+# An item's fill as a short suffix for the board listings below, or "" without one.
+def fill_note(item):
+    return f", {fill_name(item['fill'])} fill" if item.get("fill") else ""
+
+
 # The decision state Percept-1 needs to resume, one line per item, grouped by status.
 def board_snapshot(board):
     lines = [
-        f"- {status}: {it['title']}" + (f" ({' '.join(it['body'].split())})" if it["body"].strip() else "")
+        f"- {status}: {it['title']}" + (f" ({' '.join(it['body'].split())})" if it["body"].strip() else "") + fill_note(it)
         for status in ("settled", "open", "flagged", "assumed")
         for it in board["items"]
         if it["status"] == status and it["kind"] not in SPAN_KINDS
@@ -174,7 +179,7 @@ Call delete_items on it, then react in one short sentence. If one option of its 
 # The turn Percept-1 takes on a canvas gesture: what was marked, and the board with real ids to act on.
 def gesture_prompt(gesture, item, board):
     lines = [
-        f"- {it['id']} {it['kind']}, {it['status']}: {it['title']}"
+        f"- {it['id']} {it['kind']}, {it['status']}{fill_note(it)}: {it['title']}"
         for it in board["items"]
         if it["kind"] not in SPAN_KINDS
     ]

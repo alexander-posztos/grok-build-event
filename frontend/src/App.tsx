@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
-import { extractSelection } from "./excalidrawBridge";
+import { extractSelection, pickedFills } from "./excalidrawBridge";
 import { watchGestures } from "./gestures";
 import { LiveKitCall, screenShareFailureMessage } from "./livekitCall";
 import type { ScreenShareSurface } from "./livekitCall";
@@ -40,6 +40,9 @@ export default function App() {
 
   const callRef = useRef<LiveKitCall>(new LiveKitCall());
   const lastSelectionKey = useRef<string>("");
+  // The fill last sent per item until the board saves it, so the picker saves each colour once.
+  const sentFills = useRef(new Map<string, string>());
+  const fillTimer = useRef(0);
   const exportCloseRef = useRef<HTMLButtonElement | null>(null);
   const sharePromptingRef = useRef(false);
 
@@ -228,8 +231,26 @@ export default function App() {
         setSelectedIds(selection.ids);
         sendSelection(selection.ids, selection.edges);
       }
+
+      // A background picked in Excalidraw's style panel is saved as the item's fill, so it
+      // survives re-renders and the agent sees it. It waits for the picker to settle, so
+      // eyedropper previews and half-typed hex values are not saved.
+      window.clearTimeout(fillTimer.current);
+      fillTimer.current = window.setTimeout(() => {
+        if (!sessionId || !excalidrawAPI) return;
+        for (const [itemId, { fill, saved }] of pickedFills(excalidrawAPI.getSceneElements())) {
+          if (saved === sentFills.current.get(itemId)) sentFills.current.delete(itemId);
+          if (fill === (sentFills.current.get(itemId) ?? saved)) continue;
+          sentFills.current.set(itemId, fill);
+          fetch(`/api/sessions/${sessionId}/tools/update_item`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ args: { item_id: itemId, fill } }),
+          });
+        }
+      }, 300);
     },
-    [canvasReady, drawer, sendSelection, onGestureChange, excalidrawAPI],
+    [canvasReady, drawer, sendSelection, onGestureChange, excalidrawAPI, sessionId],
   );
 
   const sendDelete = async (itemId: string) => {

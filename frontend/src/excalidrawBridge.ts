@@ -4,7 +4,7 @@ import { convertToExcalidrawElements, restoreElements } from "@excalidraw/excali
 import { arrowEnds, arrowPoints, circlePoints, densify, pointBounds, underlinePoints, type Point } from "./freehand";
 import { roundCorners, routeArrows } from "./arrowRouting";
 import type { BoardEdge, BoardItem, BoardStroke } from "./types";
-import { PALETTE, THEME } from "./theme";
+import { FILL_KINDS, PALETTE, THEME } from "./theme";
 import { CARD_H, CARD_W, GAP_X, GAP_Y, frameBox, type Box, type Renderer, type SceneContext } from "./renderers/shared";
 
 // One renderer per item kind, found by file name: renderers/<kind>.ts. Kinds without one
@@ -329,13 +329,20 @@ export function buildSceneElements(
   // Bound labels belong to the same item or edge as their container.
   const tags = new Map(skeletons.map((el) => [el.id, el.customData]));
   const stamps = new Map(items.map((item) => [item.id, item.placement?.at]));
+  // A fillable item's saved fill, "none" for the status fill, as update_item takes it.
+  const fillable = new Map(items.filter((item) => FILL_KINDS.has(item.kind)).map((item) => [item.id, item.fill || "none"]));
   // Frames are sized around their items here, and every part of a framed item joins the frame.
-  // Every element of an item records the placement stamp it was drawn with.
+  // Every element of an item records the placement stamp it was drawn with, and a fillable
+  // item's shape the background it was drawn with and its saved fill (see pickedFills).
   const settle = (el: Record<string, any>) => {
     // A preserved label already carries its tag, and its container has no skeleton.
     if (el.type === "text" && tags.has(el.containerId)) el = { ...el, customData: tags.get(el.containerId) };
-    const at = stamps.get(String(el.customData?.boardItemId ?? ""));
+    const itemId = String(el.customData?.boardItemId ?? "");
+    const at = stamps.get(itemId);
     if (at !== undefined && el.customData.placedAt !== at) el = { ...el, customData: { ...el.customData, placedAt: at } };
+    if (fillable.has(itemId) && el.id === `item-${itemId}`) {
+      el = { ...el, customData: { ...el.customData, drawnFill: el.backgroundColor, savedFill: fillable.get(itemId) } };
+    }
     const box = frameBoxes.get(el.id);
     if (box) return { ...el, x: box.x, y: box.y, width: box.w, height: box.h };
     const frameId = frameOf.get(String(el.customData?.boardItemId ?? "")) ?? null;
@@ -345,6 +352,22 @@ export function buildSceneElements(
   // Keep preserved sketches and agent and user freehand strokes above generated cards so
   // drawings and circles stay visible.
   return [...converted.map(settle), ...preservedSketch.map(settle), ...freehand.strokes, ...userElements];
+}
+
+// The fill each fillable item's shape asks for, as update_item takes it, next to the fill saved
+// on the board. A shape still at its drawn colour asks for the saved fill. A colour picked with
+// the canvas background picker asks for that colour, and transparent for "none". Shorthand hex
+// is spelled out, and colours update_item cannot store are skipped.
+export function pickedFills(elements: readonly Record<string, any>[]) {
+  const picked = new Map<string, { fill: string; saved: string }>();
+  for (const el of elements) {
+    const cd = el.customData;
+    if (el.isDeleted || cd?.drawnFill === undefined || el.id !== `item-${cd.boardItemId}`) continue;
+    const bg = String(el.backgroundColor).toLowerCase().replace(/^#(\w)(\w)(\w)$/, "#$1$1$2$2$3$3");
+    const fill = el.backgroundColor === cd.drawnFill ? cd.savedFill : bg === "transparent" ? "none" : bg;
+    if (/^#[0-9a-f]{6}$|^none$/.test(fill)) picked.set(String(cd.boardItemId), { fill, saved: cd.savedFill });
+  }
+  return picked;
 }
 
 export type EdgeRef = { from: string; to: string };

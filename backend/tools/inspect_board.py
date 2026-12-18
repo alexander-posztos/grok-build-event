@@ -2,7 +2,7 @@
 
 from livekit.agents import function_tool
 
-from backend.board import BoardError
+from backend.board import BoardError, fill_name
 
 
 def operate(board, session_id):
@@ -23,6 +23,7 @@ def operate(board, session_id):
             **({"shapes": it["shapes"]} if it["kind"] == "sketch" else {}),
             **({"mermaid": it["mermaid"]} if it["kind"] == "diagram" else {}),
             **({"icon": it["icon"]} if it["icon"] else {}),
+            **({"fill": fill_name(it["fill"])} if it["fill"] else {}),
         }
         for it in state["items"]
     ]

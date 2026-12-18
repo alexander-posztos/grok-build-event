@@ -3,7 +3,7 @@ import { PALETTE, THEME } from "../theme";
 import type { BoardItem } from "../types";
 import { CARD_W, ICON, ICON_GAP, PAD, iconElements, outline, statusStyle, textElements, type SceneContext } from "./shared";
 
-// A sticky note. An assumed note keeps the yellow sticky look, other statuses take their colors.
+// A sticky note. An assumed note without a fill keeps the yellow sticky look, others take their colors.
 // An icon sits left of the text.
 export default function note(item: BoardItem, ctx: SceneContext) {
   const inset = item.icon ? ICON + ICON_GAP : 0;
@@ -12,7 +12,7 @@ export default function note(item: BoardItem, ctx: SceneContext) {
   const h = Math.max(item.icon ? ICON : 0, text.height) + 2 * PAD;
   const { x, y } = ctx.place(w, h);
   const groupIds = [`card-${item.id}`];
-  const sticky = item.status === "assumed";
+  const sticky = item.status === "assumed" && !item.fill;
   ctx.skeletons.push({
     type: "rectangle",
     id: `item-${item.id}`,

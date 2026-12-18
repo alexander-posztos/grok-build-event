@@ -1,3 +1,5 @@
+import type { BoardItem, ItemKind, ItemStatus } from "./types";
+
 // The whiteboard's one look. Renderers, sketches, diagrams, arrows, icons, freehand strokes and
 // Excalidraw's own drawing defaults (THEME_APP_STATE) take their line style, font and colors from here.
 
@@ -29,6 +31,33 @@ export const THEME = {
   // Dependency arrows. Other arrows take the slate outline.
   edge: "#64748b",
 } as const;
+
+// Each status's colors. Assumed items read as tentative and flagged ones as a warning,
+// so both are dashed.
+export const STATUS_STYLE: Record<
+  ItemStatus,
+  {
+    strokeColor: string;
+    backgroundColor: string;
+    strokeStyle: "solid" | "dashed";
+    opacity: number;
+  }
+> = {
+  assumed: { strokeColor: PALETTE.slate.stroke, backgroundColor: PALETTE.slate.fill, strokeStyle: "dashed", opacity: 85 },
+  open: { strokeColor: PALETTE.amber.stroke, backgroundColor: PALETTE.amber.fill, strokeStyle: "solid", opacity: 100 },
+  settled: { strokeColor: PALETTE.green.stroke, backgroundColor: PALETTE.green.fill, strokeStyle: "solid", opacity: 100 },
+  flagged: { strokeColor: PALETTE.orange.stroke, backgroundColor: PALETTE.orange.fill, strokeStyle: "dashed", opacity: 100 },
+};
+
+// The kinds that draw a filled shape, so the only ones a fill applies to (FILL_KINDS in backend/board.py).
+export const FILL_KINDS: ReadonlySet<ItemKind> = new Set(["rectangle", "ellipse", "diamond", "note", "option"]);
+
+// An item's colors. Its fill, set by the agent or the canvas background picker, replaces only
+// the background, so the status still shows in the outline and opacity.
+export const statusStyle = (item: Pick<BoardItem, "status" | "fill">) => {
+  const style = STATUS_STYLE[item.status] ?? STATUS_STYLE.assumed;
+  return item.fill ? { ...style, backgroundColor: item.fill } : style;
+};
 
 // Excalidraw's defaults for what the user draws, so their shapes match the agent's.
 export const THEME_APP_STATE = {

@@ -51,6 +51,7 @@ class Store:
                     spans TEXT NOT NULL DEFAULT '[]',
                     placement TEXT NOT NULL DEFAULT '{}',
                     icon TEXT NOT NULL DEFAULT '',
+                    fill TEXT NOT NULL DEFAULT '',
                     mermaid TEXT NOT NULL DEFAULT '',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
@@ -107,6 +108,8 @@ class Store:
                 conn.execute("ALTER TABLE board_items ADD COLUMN placement TEXT NOT NULL DEFAULT '{}'")
             if "icon" not in cols:
                 conn.execute("ALTER TABLE board_items ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
+            if "fill" not in cols:
+                conn.execute("ALTER TABLE board_items ADD COLUMN fill TEXT NOT NULL DEFAULT ''")
             if "mermaid" not in cols:
                 conn.execute("ALTER TABLE board_items ADD COLUMN mermaid TEXT NOT NULL DEFAULT ''")
             # The struck status is gone, so items crossed out before then come back as open.
@@ -233,6 +236,7 @@ class Store:
         placement=None,
         icon="",
         mermaid="",
+        fill="",
     ):
         item_id = self.next_item_id(session_id)
         now = time.time()
@@ -242,8 +246,8 @@ class Store:
                 INSERT INTO board_items
                     (id, session_id, title, body, kind, status, recommendation,
                      flip_condition, near_id, flag_reason, shapes, spans, placement, icon,
-                     mermaid, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
+                     mermaid, fill, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     item_id,
@@ -260,6 +264,7 @@ class Store:
                     json.dumps(placement or {}),
                     icon,
                     mermaid,
+                    fill,
                     now,
                     now,
                 ),
@@ -294,6 +299,7 @@ class Store:
             "spans",
             "placement",
             "mermaid",
+            "fill",
         }
         updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
         if updates:

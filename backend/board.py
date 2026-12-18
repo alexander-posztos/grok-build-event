@@ -1,4 +1,4 @@
-"""Shared board vocabulary: kinds, statuses, icons, sketch shape and Mermaid validation, the item lookups every tool uses and repositioning.
+"""Shared board vocabulary: kinds, statuses, icons, fills, sketch shape and Mermaid validation, the item lookups every tool uses and repositioning.
 
 The operations themselves live one per module in backend/tools."""
 
@@ -20,6 +20,13 @@ VALID_ICONS = {
     "warning", "lock", "api", "queue", "clock", "gear", "doc",
 }
 ICON_KINDS = {"rectangle", "ellipse", "diamond", "note", "option"}
+# Named fills, as Excalidraw's own default background shades so the canvas picker offers the
+# same colours. A fill replaces only the background, so the status still shows in the outline.
+FILL_SWATCHES = {
+    "red": "#ffc9c9", "orange": "#ffd8a8", "yellow": "#ffec99", "green": "#b2f2bb",
+    "blue": "#a5d8ff", "purple": "#d0bfff", "gray": "#e9ecef",
+}
+FILL_KINDS = ICON_KINDS
 
 # Primitive sketch shapes the frontend turns into native Excalidraw elements.
 # Boxes take x/y/width/height, connectors take x1/y1/x2/y2, text takes x/y/text.
@@ -125,6 +132,28 @@ def validate_icon(icon, kind):
     if kind not in ICON_KINDS:
         raise BoardError(f"icon is only drawn on {sorted(ICON_KINDS)} items")
     return icon
+
+
+def validate_fill(fill, kind, allow_none=False):
+    """Turns an item's fill into the hex to store. Empty keeps the status fill, and "none"
+    (update_item only) clears a fill, so both come back as ""."""
+    if not isinstance(fill, str):
+        raise BoardError("fill must be a string")
+    fill = fill.strip().lower()
+    if not fill or (allow_none and fill == "none"):
+        return ""
+    fill = FILL_SWATCHES.get(fill, fill)
+    if not re.fullmatch(r"#[0-9a-f]{6}", fill):
+        extra = ', or "none" to clear it' if allow_none else ""
+        raise BoardError(f"fill must be one of {list(FILL_SWATCHES)} or a #rrggbb hex{extra}")
+    if kind not in FILL_KINDS:
+        raise BoardError(f"fill is only drawn on {sorted(FILL_KINDS)} items")
+    return fill
+
+
+def fill_name(fill):
+    """A stored fill as the agent reads it: its swatch name, or the hex for any other colour."""
+    return next((name for name, hex in FILL_SWATCHES.items() if hex == fill), fill)
 
 
 def normalize_text(value, kind):
