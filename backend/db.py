@@ -287,10 +287,16 @@ class Store:
             )
         return self.get_item(session_id, item_id)
 
-    def delete_items(self, session_id, item_ids):
-        """Deletes items together with every edge attached to them. Returns the removed edge count."""
-        marks = ", ".join("?" for _ in item_ids)
+    def delete_items(self, session_id, item_ids, stroke_ids=()):
+        """Delete strokes and items together. Return the number of removed edges."""
         with self._connect() as conn:
+            conn.executemany(
+                "DELETE FROM board_strokes WHERE session_id = ? AND id = ?",
+                [(session_id, int(stroke_id[1:])) for stroke_id in stroke_ids],
+            )
+            if not item_ids:
+                return 0
+            marks = ", ".join("?" for _ in item_ids)
             removed_edges = conn.execute(
                 f"DELETE FROM board_edges WHERE session_id = ? AND (from_id IN ({marks}) OR to_id IN ({marks}))",
                 [session_id, *item_ids, *item_ids],

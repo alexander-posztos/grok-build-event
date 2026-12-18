@@ -51,7 +51,7 @@ def summarize(result):
 def build(runner, session_id):
     @function_tool
     async def inspect_board() -> dict:
-        """Read all items, dependency edges, and the user's currently selected item IDs."""
+        """Read all items, freehand strokes, dependency edges, and the user's selected IDs."""
         return await runner.run(
             session_id,
             "inspect_board",

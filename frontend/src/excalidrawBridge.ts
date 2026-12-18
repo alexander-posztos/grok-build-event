@@ -311,7 +311,7 @@ export function extractSelectedBoardIds(
   const ids = new Set<string>();
   for (const el of elements) {
     if (!selectedElementIds[el.id]) continue;
-    const boardId = el.customData?.boardItemId;
+    const boardId = el.customData?.boardItemId ?? el.customData?.boardStrokeId;
     if (boardId) ids.add(String(boardId));
   }
   return Array.from(ids);

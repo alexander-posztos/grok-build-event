@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from livekit.plugins.mazed._tools import run_tool, tool_schemas
 
 from backend.app import affected_item_ids, create_app
-from backend.tools import add_item, inspect_board
+from backend.tools import add_item, draw_freehand, inspect_board
 
 
 def make_client(tmp_path):
@@ -534,6 +534,51 @@ def test_delete_items_removes_edges_spans_and_syncs_nothing_to_frame(tmp_path):
     result = asyncio.run(run_tool(tools, request))
     assert json.loads(result["output"])["deleted_ids"] == ["n1", "n6"]
     assert app.state.store.list_items(sid) == []
+
+
+def test_delete_freehand_alone_and_with_items(tmp_path):
+    client, app = make_client(tmp_path)
+    store, board = app.state.store, app.state.board
+    sid = store.create_session()["id"]
+    other = store.create_session()["id"]
+    add_item.operate(board, sid, title="Project Structure")
+    add_item.operate(board, sid, title="Project Note")
+    circle = draw_freehand.operate(board, sid, gesture="circle", target_id="n1")["stroke"]["id"]
+    mark = draw_freehand.operate(board, sid, gesture="underline", target_id="n1")["stroke"]["id"]
+    raw = draw_freehand.operate(board, sid, points=[[0, 0], [1, 1]])["stroke"]["id"]
+    foreign = draw_freehand.operate(board, other, points=[[0, 0], [1, 1]])["stroke"]["id"]
+    store.set_selection(sid, ["n1", "n2", circle, mark, raw])
+    tools = app.state.runner.build_tools(sid)
+
+    def delete(*ids):
+        return asyncio.run(run_tool(tools, {
+            "name": "delete_items", "arguments": json.dumps({"item_ids": ids}),
+        }))
+
+    before = store.get_board(sid)
+    assert delete("n1", circle, foreign)["error"]
+    assert store.get_board(sid) == before
+    assert store.list_strokes(other)[0]["id"] == foreign
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        response = client.post(f"/api/sessions/{sid}/tools/delete_items",
+                               json={"args": {"item_ids": [circle, circle]}})
+        assert response.status_code == 200, response.text
+        assert response.json()["result"] == {"deleted_ids": [circle], "removed_edges": 0}
+        sync = ws.receive_json()
+        assert sync["affected_ids"] == []
+        assert [s["id"] for s in sync["board"]["strokes"]] == [mark, raw]
+        assert sync["board"]["items"] == before["items"]
+        assert sync["board"]["session"]["selected_ids"] == ["n1", "n2", mark, raw]
+
+    assert delete("n1", circle)["error"]  # An already removed stroke invalidates the batch.
+    result = delete("n1", mark, raw)
+    assert not result["error"]
+    assert json.loads(result["output"])["deleted_ids"] == ["n1", mark, raw]
+    assert store.list_strokes(sid) == []
+    assert store.get_session(sid)["selected_ids"] == ["n2"]
+    assert [it["id"] for it in store.list_items(sid)] == ["n2"]
 
 
 def test_between_and_relative_placement(tmp_path):
