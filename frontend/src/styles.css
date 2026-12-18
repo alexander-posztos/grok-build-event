@@ -74,6 +74,10 @@ body,
   bottom: 70px;
 }
 
+.app-shell:has(.excalidraw--mobile) .bottom-stack {
+  bottom: 128px;
+}
+
 .control-rail {
   position: fixed;
   bottom: 14px;
@@ -197,12 +201,54 @@ body,
   transform: rotate(135deg);
 }
 
-.selection-pill {
+.bottom-stack {
   position: fixed;
-  bottom: 68px;
+  bottom: 72px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 26;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+
+.bottom-stack > * {
+  pointer-events: auto;
+}
+
+.share-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 7px 10px 7px 14px;
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: #92400e;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.share-banner-btn {
+  background: #b45309;
+  border-color: #b45309;
+  color: #ffffff;
+  padding: 5px 10px;
+}
+
+.share-banner-btn:hover:not(:disabled) {
+  background: #92400e;
+}
+
+.selection-pill {
   display: flex;
   align-items: center;
   gap: 8px;

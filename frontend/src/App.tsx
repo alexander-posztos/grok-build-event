@@ -3,7 +3,7 @@ import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import { buildSceneElements, extractSelectedBoardIds } from "./excalidrawBridge";
 import { CAMERA_FIT, cameraTargets } from "./autoZoom";
-import { LiveKitCall } from "./livekitCall";
+import { LiveKitCall, screenShareFailureMessage } from "./livekitCall";
 import type { ScreenShareSurface } from "./livekitCall";
 import { DebugLogs } from "./DebugLogs";
 import { Icon } from "./icons";
@@ -41,6 +41,8 @@ export default function App() {
   const [paused, setPaused] = useState(false);
   const [canvasReady, setCanvasReady] = useState(false);
   const [shareSurface, setShareSurface] = useState<ScreenShareSurface | null>(null);
+  const [sharePrompting, setSharePrompting] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
   const [drawer, setDrawer] = useState<DrawerTab>("none");
   const [exportMarkdown, setExportMarkdown] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -51,6 +53,7 @@ export default function App() {
   const lastSelectionKey = useRef<string>("");
   const initializedRef = useRef(false);
   const exportCloseRef = useRef<HTMLButtonElement | null>(null);
+  const sharePromptingRef = useRef(false);
   // Item ids the latest agent tool call touched, framed once the scene is applied.
   const focusIdsRef = useRef<string[]>([]);
 
@@ -180,6 +183,7 @@ export default function App() {
     let activeSid = sessionId;
     try {
       setErrorMsg(null);
+      setShareError(null);
       setCallStatus("connecting");
       if (!activeSid) {
         const created = await ensureSession(false);
@@ -199,16 +203,23 @@ export default function App() {
         onStatusChange: (status, err) => {
           setCallStatus(status);
           if (err) setErrorMsg(err);
-          if (status === "idle") setPaused(false);
+          if (status === "idle") {
+            setPaused(false);
+            setShareError(null);
+          }
           if (status === "idle" && activeSid) {
             record("session", "Voice disconnected");
             fetch(`/api/sessions/${activeSid}/stop`, { method: "POST" }).catch(() => {});
           }
         },
-        onScreenShareChange: setShareSurface,
+        onScreenShareChange: (surface) => {
+          setShareSurface(surface);
+          if (surface) setShareError(null);
+        },
         onAgentMessage: text => record("agent", text),
         onMicChange: setMicEnabled,
       });
+      await startScreenShare(true);
     } catch (err) {
       if (activeSid) {
         fetch(`/api/sessions/${activeSid}/stop`, { method: "POST" }).catch(() => {});
@@ -227,6 +238,7 @@ export default function App() {
     setMicEnabled(false);
     setPaused(false);
     setShareSurface(null);
+    setShareError(null);
   };
 
   const handleToggleMic = async () => {
@@ -250,15 +262,34 @@ export default function App() {
     if (!res?.ok) setErrorMsg(next ? "Could not pause the agent" : "Could not resume the agent");
   };
 
-  const handleToggleShare = async () => {
+  const startScreenShare = async (autoPrompt: boolean) => {
+    if (sharePromptingRef.current) return;
+    sharePromptingRef.current = true;
+    setSharePrompting(true);
+    setShareError(null);
     try {
-      await callRef.current.toggleScreenShare(!shareSurface);
+      await callRef.current.toggleScreenShare(true);
     } catch (err) {
-      const dismissed = err instanceof DOMException && err.name === "NotAllowedError";
-      if (!dismissed) {
-        setErrorMsg(err instanceof Error ? err.message : "Screen share failed");
-      }
+      const reason = screenShareFailureMessage(err, autoPrompt);
+      const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      record("session", `Screen share not started (${detail})`, reason !== null);
+      setShareError(reason);
+    } finally {
+      sharePromptingRef.current = false;
+      setSharePrompting(false);
     }
+  };
+
+  const handleToggleShare = async () => {
+    if (shareSurface) {
+      try {
+        await callRef.current.toggleScreenShare(false);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "Could not stop screen share");
+      }
+      return;
+    }
+    await startScreenShare(false);
   };
 
   const handleBoardChange = useCallback(
@@ -422,6 +453,42 @@ export default function App() {
         />
       </div>
 
+      {(selectedItem || (callStatus === "connected" && !shareSurface && !sharePrompting)) && (
+        <div className="bottom-stack">
+          {selectedItem && (
+            <div className="selection-pill">
+              <span>Selected {selectedItem.id}</span>
+              {selectedItem.status !== "settled" && selectedItem.status !== "struck" && (
+                <button className="btn btn-active" onClick={() => sendSettle(selectedItem.id)}>
+                  Settle
+                </button>
+              )}
+              {selectedItem.status !== "struck" && (
+                <button className="btn btn-danger" onClick={() => sendCrossOut(selectedItem.id)}>
+                  Cross Out
+                </button>
+              )}
+            </div>
+          )}
+          {callStatus === "connected" && !shareSurface && !sharePrompting && (
+            <div className="share-banner" role="status">
+              <span>
+                {shareError
+                  ? `Agent can't see the whiteboard. ${shareError}`
+                  : "Agent can't see the whiteboard until you share your screen."}
+              </span>
+              <button
+                type="button"
+                className="btn share-banner-btn"
+                onClick={() => startScreenShare(false)}
+              >
+                Share screen
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="control-rail" role="toolbar" aria-label="Session controls">
         <span className={`status-dot ${callStatus}`} title={`Voice: ${callStatus}`} />
         {callStatus === "connected" ? (
@@ -483,22 +550,6 @@ export default function App() {
           <Icon name="download" />
         </button>
       </div>
-
-      {selectedItem && (
-        <div className="selection-pill">
-          <span>Selected {selectedItem.id}</span>
-          {selectedItem.status !== "settled" && selectedItem.status !== "struck" && (
-            <button className="btn btn-active" onClick={() => sendSettle(selectedItem.id)}>
-              Settle
-            </button>
-          )}
-          {selectedItem.status !== "struck" && (
-            <button className="btn btn-danger" onClick={() => sendCrossOut(selectedItem.id)}>
-              Cross Out
-            </button>
-          )}
-        </div>
-      )}
 
       {drawer === "items" && (
         <aside className="side-drawer" aria-label="Board items">

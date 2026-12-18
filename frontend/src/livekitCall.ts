@@ -2,6 +2,32 @@ import { Room, RoomEvent, Track } from "livekit-client";
 
 export type ScreenShareSurface = "monitor" | "window" | "browser" | "unknown";
 
+// Returns a short banner reason when screen sharing fails for a cause other than
+// a plain user cancel (or an expired user gesture on the automatic start-of-call prompt).
+export function screenShareFailureMessage(err: unknown, autoPrompt = false): string | null {
+  const name = err instanceof Error ? err.name : "";
+  const message = err instanceof Error ? err.message : String(err ?? "");
+
+  if (autoPrompt && (name === "InvalidStateError" || /gesture|activation/i.test(message))) {
+    return null;
+  }
+  if (name === "NotAllowedError") {
+    if (/system/i.test(message)) return "Screen share blocked by system permission.";
+    if (/policy/i.test(message)) return "Screen share blocked by browser policy.";
+    return null;
+  }
+  if (name === "NotFoundError") {
+    return "No screen available to share.";
+  }
+  if (name === "NotReadableError" || name === "AbortError") {
+    return "Could not capture screen. Check system permissions.";
+  }
+  if (name === "DeviceUnsupportedError" || /not supported/i.test(message)) {
+    return "Screen sharing is not supported in this browser.";
+  }
+  return "Screen share failed.";
+}
+
 export interface CallCallbacks {
   onStatusChange: (status: "idle" | "connecting" | "connected" | "error", error?: string) => void;
   onScreenShareChange: (surface: ScreenShareSurface | null) => void;
