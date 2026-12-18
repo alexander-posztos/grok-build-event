@@ -6,6 +6,7 @@ import { CAMERA_FIT, cameraTargets } from "./autoZoom";
 import { LiveKitCall } from "./livekitCall";
 import type { ScreenShareSurface } from "./livekitCall";
 import { DebugLogs } from "./DebugLogs";
+import { Icon } from "./icons";
 import { displayDetail, HISTORY_LIMIT, mergeTools, type DebugEvent } from "./logEvents";
 import type { BoardState, ToolLogEntry } from "./types";
 
@@ -20,11 +21,14 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const SHARE_LABEL: Record<ScreenShareSurface, string> = {
-  monitor: "Sharing Screen",
-  window: "Sharing Window",
-  browser: "Sharing Tab",
-  unknown: "Sharing",
+  monitor: "Stop sharing screen",
+  window: "Stop sharing window",
+  browser: "Stop sharing tab",
+  unknown: "Stop sharing",
 };
+
+// Icon-only toolbar buttons carry their name as tooltip and accessible label.
+const tip = (label: string) => ({ title: label, "aria-label": label });
 
 export default function App() {
   const [excalidrawAPI, setExcalidrawAPI] = useState<any>(null);
@@ -34,6 +38,7 @@ export default function App() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [callStatus, setCallStatus] = useState<"idle" | "connecting" | "connected" | "error">("idle");
   const [micEnabled, setMicEnabled] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [canvasReady, setCanvasReady] = useState(false);
   const [shareSurface, setShareSurface] = useState<ScreenShareSurface | null>(null);
   const [drawer, setDrawer] = useState<DrawerTab>("none");
@@ -173,6 +178,7 @@ export default function App() {
         onStatusChange: (status, err) => {
           setCallStatus(status);
           if (err) setErrorMsg(err);
+          if (status === "idle") setPaused(false);
           if (status === "idle" && activeSid) {
             record("session", "Voice disconnected");
             fetch(`/api/sessions/${activeSid}/stop`, { method: "POST" }).catch(() => {});
@@ -198,6 +204,7 @@ export default function App() {
     }
     setCallStatus("idle");
     setMicEnabled(false);
+    setPaused(false);
     setShareSurface(null);
   };
 
@@ -205,6 +212,21 @@ export default function App() {
     const next = !micEnabled;
     await callRef.current.toggleMic(next);
     setMicEnabled(next);
+  };
+
+  // Mute All. Both audio directions are muted in the browser first, then the backend
+  // keeps Percept-1 from talking into the silence.
+  const handleTogglePause = async () => {
+    const next = !paused;
+    setPaused(next);
+    setMicEnabled(await callRef.current.setPaused(next));
+    if (!sessionId) return;
+    const res = await fetch(`/api/sessions/${sessionId}/pause`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paused: next }),
+    }).catch(() => null);
+    if (!res?.ok) setErrorMsg(next ? "Could not pause the agent" : "Could not resume the agent");
   };
 
   const handleToggleShare = async () => {
@@ -381,41 +403,61 @@ export default function App() {
         <span className={`status-dot ${callStatus}`} title={`Voice: ${callStatus}`} />
         {callStatus === "connected" ? (
           <>
-            <button className={`btn ${micEnabled ? "btn-active" : ""}`} onClick={handleToggleMic}>
-              {micEnabled ? "Mic On" : "Mic Muted"}
+            <button
+              className={`btn btn-icon ${micEnabled ? "btn-active" : "btn-muted"}`}
+              onClick={handleToggleMic}
+              disabled={paused}
+              {...tip(micEnabled ? "Mute microphone" : "Unmute microphone")}
+            >
+              <Icon name={micEnabled ? "mic" : "micOff"} />
             </button>
-            <button className={`btn ${shareSurface ? "btn-active" : ""}`} onClick={handleToggleShare}>
-              {shareSurface ? SHARE_LABEL[shareSurface] : "Share Screen"}
+            <button
+              className={`btn btn-icon ${paused ? "btn-paused" : ""}`}
+              onClick={handleTogglePause}
+              aria-pressed={paused}
+              {...tip(paused ? "Resume" : "Mute all")}
+            >
+              <Icon name={paused ? "play" : "pause"} />
             </button>
-            <button className="btn btn-danger" onClick={handleHangUp}>
-              Hang Up
+            <button
+              className={`btn btn-icon ${shareSurface ? "btn-active" : ""}`}
+              onClick={handleToggleShare}
+              {...tip(shareSurface ? SHARE_LABEL[shareSurface] : "Share screen")}
+            >
+              <Icon name="screen" />
+            </button>
+            <button className="btn btn-icon btn-danger btn-hangup" onClick={handleHangUp} {...tip("Hang up")}>
+              <Icon name="phone" />
             </button>
           </>
         ) : (
           <button
-            className="btn btn-primary"
+            className="btn btn-icon btn-primary"
             onClick={handleStartCall}
             disabled={callStatus === "connecting"}
+            {...tip(callStatus === "connecting" ? "Connecting" : "Start call")}
           >
-            {callStatus === "connecting" ? "Connecting..." : "Start Call"}
+            <Icon name="phone" />
           </button>
         )}
 
         {items.length === 0 && (
-          <button className="btn" onClick={handleLoadSample}>
-            Load Sample
+          <button className="btn btn-icon" onClick={handleLoadSample} {...tip("Load sample board")}>
+            <Icon name="sample" />
           </button>
         )}
 
         <button
-          className={`btn ${drawer === "items" ? "btn-active" : ""}`}
+          className={`btn btn-icon ${drawer === "items" ? "btn-active" : ""}`}
           onClick={() => setDrawer(drawer === "items" ? "none" : "items")}
+          aria-expanded={drawer === "items"}
+          {...tip("Board items")}
         >
-          Board ({items.length})
+          <Icon name="list" />
         </button>
 
-        <button className="btn" onClick={handleExport} disabled={!sessionId}>
-          Export MD
+        <button className="btn btn-icon" onClick={handleExport} disabled={!sessionId} {...tip("Export Markdown")}>
+          <Icon name="download" />
         </button>
       </div>
 

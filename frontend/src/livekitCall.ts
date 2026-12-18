@@ -13,6 +13,8 @@ export interface CallCallbacks {
 export class LiveKitCall {
   private room: Room | null = null;
   private audioElements: HTMLAudioElement[] = [];
+  private paused = false;
+  private micBeforePause = true;
 
   async connect(url: string, token: string, cb: CallCallbacks) {
     cb.onStatusChange("connecting");
@@ -30,6 +32,7 @@ export class LiveKitCall {
       if (track.kind === Track.Kind.Audio) {
         const el = track.attach() as HTMLAudioElement;
         el.autoplay = true;
+        el.muted = this.paused;
         document.body.appendChild(el);
         this.audioElements.push(el);
       }
@@ -80,6 +83,19 @@ export class LiveKitCall {
     await this.room.localParticipant.setMicrophoneEnabled(enabled);
   }
 
+  // Mute All. Silences both directions in the browser and returns whether the mic is live
+  // afterwards. Resuming restores the mic to what it was before the pause.
+  async setPaused(paused: boolean) {
+    this.paused = paused;
+    for (const el of this.audioElements) el.muted = paused;
+    if (!this.room) return false;
+    const local = this.room.localParticipant;
+    if (paused) this.micBeforePause = local.isMicrophoneEnabled;
+    const mic = !paused && this.micBeforePause;
+    await local.setMicrophoneEnabled(mic);
+    return mic;
+  }
+
   async toggleScreenShare(enabled: boolean) {
     if (!this.room) return;
     await this.room.localParticipant.setScreenShareEnabled(enabled, {
@@ -89,6 +105,7 @@ export class LiveKitCall {
   }
 
   async disconnect() {
+    this.paused = false;
     for (const el of this.audioElements) {
       el.remove();
     }

@@ -389,3 +389,42 @@ def test_board_sync_reports_the_items_each_tool_call_touched(tmp_path):
 def test_removed_items_are_not_reported_as_affected():
     board = {"items": [{"id": "n1", "title": "Vote"}, {"id": "n2", "title": "Block"}], "edges": []}
     assert affected_item_ids(board, {"items": board["items"][:1], "edges": []}) == []
+
+
+def test_mute_all_silences_percept_until_resumed(tmp_path):
+    from types import SimpleNamespace
+
+    from backend.agent import PAUSE_INSTRUCTIONS, SYSTEM_INSTRUCTIONS, LiveSessionHost
+
+    class FakePercept:
+        def __init__(self):
+            self.calls = []
+
+        async def update_instructions(self, text):
+            self.calls.append(text)
+
+        async def interrupt(self):
+            self.calls.append("interrupt")
+
+    client, app = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+    assert client.post(f"/api/sessions/{sid}/pause", json={"paused": True}).json() == {"paused": False}
+
+    host = LiveSessionHost(sid, "room", [])
+    percept = host.percept = FakePercept()
+    app.state.live_hosts[sid] = host
+    speaking = [SimpleNamespace(identity="percept-1-abc")]
+
+    async def speak():
+        host._on_active_speakers(speaking)
+        await asyncio.sleep(0)
+
+    assert client.post(f"/api/sessions/{sid}/pause", json={"paused": True}).json() == {"paused": True}
+    assert percept.calls == [f"{SYSTEM_INSTRUCTIONS}\n\n{PAUSE_INSTRUCTIONS}", "interrupt"]
+    # A check-in that starts anyway is cut off, and only while paused.
+    asyncio.run(speak())
+    assert percept.calls[2:] == ["interrupt"]
+
+    client.post(f"/api/sessions/{sid}/pause", json={"paused": False})
+    asyncio.run(speak())
+    assert percept.calls[3:] == [SYSTEM_INSTRUCTIONS]

@@ -69,6 +69,11 @@ body,
   top: 7.75rem;
 }
 
+/* Sit clear of Excalidraw's mobile bottom bar, whose top edge is 62px above the viewport bottom. */
+.app-shell:has(.excalidraw--mobile) .control-rail {
+  bottom: 70px;
+}
+
 .control-rail {
   position: fixed;
   bottom: 14px;
@@ -158,6 +163,40 @@ body,
   color: #065f46;
 }
 
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 36px;
+  height: 34px;
+  padding: 0 8px;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.btn-muted {
+  color: var(--danger);
+}
+
+.btn-paused {
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+.btn-paused .icon {
+  fill: currentColor;
+}
+
+.btn-hangup .icon {
+  transform: rotate(135deg);
+}
+
 .selection-pill {
   position: fixed;
   bottom: 68px;
@@ -193,13 +232,8 @@ body,
 
 @media (max-width: 640px) {
   .control-rail {
-    bottom: 60px;
     gap: 5px;
     padding: 6px 8px;
-  }
-  .control-rail .btn {
-    font-size: 12px;
-    padding: 5px 8px;
   }
   .side-drawer {
     top: 64px;
@@ -448,10 +482,6 @@ body,
 }
 
 @media (max-width: 720px) {
-  .control-rail {
-    width: calc(100vw - 24px);
-  }
-
   .debug-logs {
     bottom: 150px;
   }

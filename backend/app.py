@@ -29,6 +29,10 @@ class ToolCallRequest(BaseModel):
     args: dict = {}
 
 
+class PauseRequest(BaseModel):
+    paused: bool
+
+
 class ConnectionHub:
     """Tracks browser WebSocket clients per session."""
 
@@ -117,6 +121,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
     app.state.store = store
     app.state.board = board_service
     app.state.runner = runner
+    app.state.live_hosts = live_hosts
 
     @app.get("/api/health")
     async def health():
@@ -197,6 +202,14 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
         if host:
             await host.stop()
         return {"stopped": True}
+
+    # Mute All. The browser mutes both audio directions itself, this silences Percept-1.
+    @app.post("/api/sessions/{session_id}/pause")
+    async def pause_session(session_id: str, req: PauseRequest):
+        host = live_hosts.get(session_id)
+        if host:
+            await host.set_paused(req.paused)
+        return {"paused": bool(host) and req.paused}
 
     @app.get("/api/sessions/{session_id}")
     async def get_session(session_id: str):

@@ -1,5 +1,6 @@
 """Percept-1 session runner and audited whiteboard tool bindings."""
 
+import asyncio
 import os
 import time
 from livekit import api as lk_api
@@ -257,6 +258,10 @@ class AuditedToolRunner:
         ]
 
 
+PAUSE_INSTRUCTIONS = """The user has paused the conversation with Mute All and cannot hear you.
+Stay completely silent until this paragraph is removed. Say nothing, never check in or ask whether they are still there, and call no tools."""
+
+
 class LiveSessionHost:
     """Manages an in-process LiveKit room + Mazed PerceptSession for a session."""
 
@@ -266,6 +271,7 @@ class LiveSessionHost:
         self.tools = tools
         self.room = None
         self.percept = None
+        self.paused = False
 
     async def start(self):
         livekit_url = os.getenv("LIVEKIT_URL", "")
@@ -276,6 +282,7 @@ class LiveSessionHost:
         self.room = rtc.Room()
         try:
             await self.room.connect(livekit_url, token)
+            self.room.on("active_speakers_changed", self._on_active_speakers)
 
             self.percept = mazed.PerceptSession(
                 instructions=SYSTEM_INSTRUCTIONS,
@@ -288,6 +295,22 @@ class LiveSessionHost:
         except Exception:
             await self.stop()
             raise
+
+    # Mute All. Percept-1 has no pause control and checks in after a long silence on its own,
+    # so the pause instructions are backed by interrupts: one now, and one for every reply it
+    # still starts while paused (see _on_active_speakers).
+    async def set_paused(self, paused):
+        self.paused = paused
+        if not self.percept:
+            return
+        pause = f"\n\n{PAUSE_INSTRUCTIONS}" if paused else ""
+        await self.percept.update_instructions(SYSTEM_INSTRUCTIONS + pause)
+        if paused:
+            await self.percept.interrupt()
+
+    def _on_active_speakers(self, speakers):
+        if self.paused and self.percept and any(p.identity.startswith("percept-1-") for p in speakers):
+            asyncio.create_task(self.percept.interrupt())
 
     async def stop(self):
         if self.percept:
