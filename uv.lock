@@ -872,6 +872,7 @@ name = "grok-build-event"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "aiohttp" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "livekit-agents" },
@@ -888,6 +889,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp", specifier = ">=3.14.5" },
     { name = "fastapi", specifier = ">=0.162.5" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "livekit-agents", specifier = "~=1.8" },

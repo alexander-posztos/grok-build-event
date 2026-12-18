@@ -3,6 +3,7 @@ name = "grok-build-event"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
+    "aiohttp>=3.14.5",
     "fastapi>=0.162.5",
     "httpx>=0.29.0",
     "livekit-agents~=1.8",
