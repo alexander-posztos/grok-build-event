@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -14,7 +15,7 @@ from backend.agent import LiveSessionHost
 from backend.app import create_app
 from backend.board import BoardError
 from backend.project_files import inspect_project
-from backend.tools import add_item
+from backend.tools import add_item, ask_local_agent
 
 
 @pytest.fixture(autouse=True)
@@ -245,3 +246,82 @@ def test_resume_after_file_read_reuses_checkpoint(tmp_path):
                 assert seen == ["db = 'sqlite'\n"] * 2
 
     asyncio.run(scenario())
+
+
+MAIN = 'import App from "./App";\ncreateRoot(document.getElementById("root")!).render(<App />);'
+
+
+def source_tree(root):
+    src = root / "frontend" / "src"
+    (src / "renderers").mkdir(parents=True)
+    (src / "renderers" / "note.ts").write_text("export default 1\n")
+    (src / "App.tsx").write_text("export default function App() {}\n")
+    (src / "main.tsx").write_text(MAIN + "\n")
+    (src / ".env.local").write_text("hidden")
+
+
+def path_tools(tmp_path):
+    source_tree(tmp_path)
+    app = create_app(tmp_path / "test.sqlite", enable_live_voice=False)
+    sid = app.state.store.create_session()["id"]
+    tools = app.state.runner.build_tools(sid)
+
+    async def show(path):
+        return await run_tool(tools, {"name": "ask_local_agent", "arguments": json.dumps({"path": path})})
+
+    def cards():
+        return {it["title"]: it["body"] for it in app.state.store.get_board(sid)["items"]}
+
+    return app, sid, show, cards
+
+
+def test_path_cards_appear_only_with_their_own_result(tmp_path, monkeypatch):
+    release = threading.Event()
+    real = ask_local_agent.project_card
+
+    def delayed(root, path):
+        if path == "frontend/src":
+            release.wait(5)
+        return real(root, path)
+
+    monkeypatch.setattr(ask_local_agent, "project_card", delayed)
+    app, sid, show, cards = path_tools(tmp_path)
+
+    async def scenario():
+        listing = asyncio.create_task(show("frontend/src"))
+        source = json.loads((await show("main.tsx"))["output"])
+        # The listing is still pending, so only the later lookup's card exists.
+        assert cards() == {"frontend/src/main.tsx": MAIN}
+        release.set()
+        return json.loads((await listing)["output"]), source
+
+    listing, source = asyncio.run(scenario())
+    assert cards() == {"frontend/src/": "App.tsx\nmain.tsx\nrenderers/", "frontend/src/main.tsx": MAIN}
+    assert (listing["path"], source["path"]) == ("frontend/src", "frontend/src/main.tsx")
+    assert source["text"] == MAIN and not source["truncated"]
+
+
+def test_print_reuses_card_and_marks_truncation(tmp_path):
+    app, sid, show, cards = path_tools(tmp_path)
+    asyncio.run(show("frontend/src/main.tsx"))
+    (tmp_path / "frontend" / "src" / "main.tsx").write_text("\n".join(f"line {i}" for i in range(50)))
+    result = json.loads(asyncio.run(show("main.tsx"))["output"])
+    assert result["truncated"]
+    assert list(cards()) == ["frontend/src/main.tsx"]
+    assert cards()["frontend/src/main.tsx"].endswith("line 39\n… 10 more")
+    (tmp_path / "frontend" / "src" / "main.tsx").write_text('password = "correct horse"\n' + "x" * 250)
+    result = json.loads(asyncio.run(show("./frontend/src/main.tsx"))["output"])
+    assert result["truncated"] and list(cards()) == ["frontend/src/main.tsx"]
+    assert result["text"] == "[redacted]\n" + "x" * 200 + "…"
+
+
+def test_failed_path_lookup_explains_and_draws_nothing(tmp_path):
+    app, sid, show, cards = path_tools(tmp_path)
+    (tmp_path / "web" / "src").mkdir(parents=True)
+    (tmp_path / "web" / "src" / "App.tsx").write_text("")
+    for path, reason in [("main.ts", "No readable file"), (".env.local", "No readable file"),
+                         ("../etc/passwd", "outside the project"), ("App.tsx", "Name one of them")]:
+        reply = asyncio.run(show(path))
+        assert reply["error"] and reason in reply["output"], reply
+    assert cards() == {}
+    assert [log["is_error"] for log in app.state.store.list_logs(sid)] == [1] * 4

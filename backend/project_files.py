@@ -24,7 +24,8 @@ def visible(path):
                 and path.stat().st_size <= 512_000)))
 
 
-def inspect_project(root, operation, path=".", query="", line=1):
+# The project path for a relative one, after the same visibility checks every lookup goes through.
+def checked_path(root, path):
     relative = Path(path)
     if relative.is_absolute() or ".." in relative.parts:
         raise ValueError("Invalid project path")
@@ -33,6 +34,11 @@ def inspect_project(root, operation, path=".", query="", line=1):
         target = target / part
         if not visible(target):
             raise ValueError("Unavailable project path")
+    return target
+
+
+def inspect_project(root, operation, path=".", query="", line=1):
+    target = checked_path(root, path)
     if operation == "list" and target.is_dir():
         names = (p.name + ("/" if p.is_dir() else "") for p in target.iterdir() if visible(p))
         return "\n".join(sorted(islice(names, 100)))
@@ -61,6 +67,66 @@ def inspect_project(root, operation, path=".", query="", line=1):
                         if len(matches) == 25:
                             return "\n".join(matches)
     return "\n".join(matches) or "No matches in searchable files."
+
+
+CARD_LINES = 40
+CARD_ENTRIES = 100
+CARD_LINE_CHARS = 200
+
+
+# A visible path for what the user named: the exact relative path, else the one path ending in it.
+def resolve_path(root, path):
+    path = Path(path.strip().strip("/") or ".").as_posix()
+    try:
+        checked_path(root, path)
+        return path
+    except ValueError:
+        if ".." in Path(path).parts:
+            raise ValueError(f"{path} is outside the project.") from None
+    wanted = Path(path).parts
+    found = []
+    for directory, dirs, files in os.walk(root):
+        base = Path(directory)
+        dirs[:] = sorted(d for d in dirs if visible(base / d))
+        for name in dirs + sorted(files):
+            relative = (base / name).relative_to(root)
+            if relative.parts[-len(wanted):] == wanted and visible(base / name):
+                found.append(relative.as_posix())
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise ValueError(f"{path} matches {', '.join(found[:5])}. Name one of them.")
+    raise ValueError(f"No readable file or folder named {path}. Private, hidden and non-source files are not shown.")
+
+
+# The literal card for a folder listing or a file's source, as {path, kind, title, body, truncated}.
+# Raises ValueError with a short reason the agent can say when the path is unavailable.
+def project_card(root, path):
+    if not root.is_dir() or root == Path(root.anchor):
+        raise ValueError("Configure a valid project directory.")
+    path = resolve_path(root, path)
+    target = checked_path(root, path)
+    if target.is_dir():
+        names = sorted(p.name + ("/" if p.is_dir() else "") for p in target.iterdir() if visible(p))
+        lines, more, clipped = names[:CARD_ENTRIES], len(names) - CARD_ENTRIES, False
+        title = "." if path == "." else path + "/"
+        kind = "bullet_list"
+    else:
+        try:
+            source = target.read_text(encoding="utf-8").splitlines()
+        except UnicodeDecodeError:
+            raise ValueError(f"{path} is not a text file.") from None
+        # A line holding a key keeps only what comes before it, since KEY can stop at a space.
+        lines = [line[:key.start()] + "[redacted]" if (key := KEY.search(line)) else line
+                 for line in source[:CARD_LINES]]
+        clipped = any(len(line) > CARD_LINE_CHARS for line in lines)
+        lines = [line[:CARD_LINE_CHARS] + "…" if len(line) > CARD_LINE_CHARS else line for line in lines]
+        more = len(source) - CARD_LINES
+        title, kind = path, "note"
+    if more > 0:
+        lines.append(f"… {more} more")
+    return {"path": path, "kind": kind, "title": title, "body": "\n".join(lines) or "(empty)",
+            "truncated": more > 0 or clipped}
 
 
 def project_registry(root):
