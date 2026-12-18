@@ -1,7 +1,6 @@
 import type { BoardItem } from "./types";
 
 const measure = document.createElement("canvas").getContext("2d")!;
-const padding = 16;
 
 // Measure with the same font as the native Excalidraw text elements.
 function wrap(text: string, width: number, size: number) {
@@ -38,17 +37,19 @@ function bullets(body: string, width: number) {
     .join("\n");
 }
 
-// Stacks a card's text blocks top to bottom. Status is shown by the card styling, not by text.
-export function layoutCard(item: BoardItem, width: number) {
-  const inner = width - 2 * padding;
-  const blocks: { text: string; fontSize: number; strokeColor: string; y: number }[] = [];
-  let y = padding;
+// Stacks an item's text blocks top to bottom, wrapped to `width`. Offsets start at 0 and
+// `width` in the result is the widest line. Status is shown by styling, not by text.
+export function layoutText(item: BoardItem, inner: number) {
+  const blocks: { text: string; fontSize: number; strokeColor: string; y: number; width: number }[] = [];
+  let y = 0;
   function add(text: string, size: number, color: string, gap: number, list = false) {
     if (!text) return;
     const value = list ? bullets(text, inner) : wrap(text, inner, size).join("\n");
     if (!value) return;
     y += gap;
-    blocks.push({ text: value, fontSize: size, strokeColor: color, y });
+    measure.font = `${size}px Helvetica, Arial, sans-serif`;
+    const width = Math.ceil(Math.max(...value.split("\n").map(line => measure.measureText(line).width)));
+    blocks.push({ text: value, fontSize: size, strokeColor: color, y, width });
     y += Math.ceil(value.split("\n").length * size * 1.3);
   }
 
@@ -64,5 +65,5 @@ export function layoutCard(item: BoardItem, width: number) {
   }
   add(item.flag_reason, 15, "#9a3412", 12);
 
-  return { height: y + padding, blocks, padding };
+  return { height: y, width: Math.max(...blocks.map(block => block.width)), blocks };
 }

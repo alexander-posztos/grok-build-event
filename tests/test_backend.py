@@ -154,6 +154,47 @@ def test_sketch_shapes_validation_and_roundtrip(tmp_path):
         assert bad.status_code == 400, bad_args
 
 
+def test_native_shape_kinds_lines_and_frames(tmp_path):
+    client, _ = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+
+    def add(**args):
+        return client.post(f"/api/sessions/{sid}/tools/add_item", json={"args": args})
+
+    # Every native kind is stored under its own name, and the old "card" becomes a rectangle.
+    kinds = ["rectangle", "ellipse", "diamond", "text", "bullet_list", "note", "line"]
+    for kind in kinds:
+        assert add(title=kind, kind=kind).json()["result"]["item"]["kind"] == kind
+    assert add(title="Old card", kind="card").json()["result"]["item"]["kind"] == "rectangle"
+    assert add(title="Blob", kind="blob").status_code == 400
+
+    # A frame groups existing items and a line runs between exactly two of them.
+    frame = add(title="Phase 1", kind="frame", spans=["n1", "ellipse"]).json()["result"]["item"]
+    assert frame["spans"] == ["n1", "n2"]
+    assert add(title="Link", kind="line", spans=["n2", "n3"]).json()["result"]["item"]["spans"] == ["n2", "n3"]
+    for bad in (
+        {"title": "Empty frame", "kind": "frame"},
+        {"title": "Unknown member", "kind": "frame", "spans": ["n999"]},
+        {"title": "Frame in frame", "kind": "frame", "spans": [frame["id"]]},
+        {"title": "One-ended line", "kind": "line", "spans": ["n1"]},
+        {"title": "Box with spans", "kind": "rectangle", "spans": ["n1"]},
+    ):
+        assert add(**bad).status_code == 400, bad
+
+    # update_item replaces a frame's members, and the agent sees them when inspecting.
+    grown = client.post(
+        f"/api/sessions/{sid}/tools/update_item",
+        json={"args": {"item_id": frame["id"], "spans": ["n1", "n2", "n3"]}},
+    )
+    assert grown.json()["result"]["item"]["spans"] == ["n1", "n2", "n3"]
+    inspected = client.post(f"/api/sessions/{sid}/tools/inspect_board", json={"args": {}}).json()["result"]
+    assert {it["id"]: it["spans"] for it in inspected["items"]}[frame["id"]] == ["n1", "n2", "n3"]
+
+    # Frames and lines are layout, so they stay out of the decision summary.
+    md = client.get(f"/api/sessions/{sid}/export").text
+    assert "diamond" in md and "Phase 1" not in md and "Link" not in md
+
+
 def test_mazed_sketch_and_connection_retry(tmp_path):
     _, app = make_client(tmp_path)
     session_id = app.state.store.create_session()["id"]
@@ -174,6 +215,10 @@ def test_mazed_sketch_and_connection_retry(tmp_path):
     retry = call("connect_items", from_id=circle["id"], to_id=note["id"])
     assert not retry["error"]
     assert json.loads(retry["output"])["edge"]["from_id"] == circle["id"]
+    # The voice tool passes kind and spans through to the board.
+    frame = call("add_item", title="Group", kind="frame", spans=[circle["id"], note["id"]])
+    assert json.loads(frame["output"])["item"]["spans"] == [circle["id"], note["id"]]
+    assert call("add_item", title="Group", kind="frame")["error"]
 
 
 def test_connect_items_recovery_and_dedupe(tmp_path):

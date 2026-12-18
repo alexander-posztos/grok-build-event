@@ -13,6 +13,7 @@ SYSTEM_INSTRUCTIONS = """You are a collaborative thinking partner on a shared Ex
 Treat this as a natural discussion, not an interview, and keep replies short and conversational.
 Assume easy-to-undo details yourself on the board, and only ask the user about consequential choices.
 Draw and update the board whenever it helps clarify the conversation, referring to what you see on their screen.
+Use the shape the user asks for, or the one that fits: a diamond for a decision, an ellipse for a goal or an actor, a rectangle for a step or component, plain text or a bullet_list for whiteboard notes, and a frame to group related items.
 Never mention internal IDs or tool names aloud, and only say a board change happened after the tool call succeeds."""
 
 
@@ -95,20 +96,29 @@ class AuditedToolRunner:
         async def add_item(
             title: str,
             body: str = "",
-            kind: str = "card",
+            kind: str = "rectangle",
             status: str = "assumed",
             recommendation: str = "",
             flip_condition: str = "",
             near_id: str = "",
             depends_on: list[str] | None = None,
             shapes_json: str = "",
+            spans: list[str] | None = None,
         ) -> dict:
-            """Add a card, note, bullet_list, or sketch to the whiteboard.
+            """Add an item to the whiteboard.
+
+            kind is rectangle, ellipse, or diamond (a shape holding the title and
+            body), text or bullet_list (written on the board without a box), note
+            (a sticky note), line, frame, or sketch.
 
             Use status="assumed" for low-stakes AI defaults, status="open" for
             decisions needing the user, or status="settled" for confirmed choices.
 
             For kind="bullet_list", put one entry per line in body.
+            For kind="frame", add the items first, then pass their ids in spans.
+            The title is the frame's name. For kind="line", spans holds the two
+            item ids the line runs between, or stays empty for a free divider.
+            Use connect_items instead when one item depends on the other.
             For kind="sketch", shapes_json is required (never describe a drawing
             in text): a JSON array of real editable Excalidraw shapes:
             {"type":"rectangle"|"ellipse"|"diamond","x":0,"y":0,"width":120,"height":80,"label":"optional"},
@@ -126,6 +136,7 @@ class AuditedToolRunner:
                 "near_id": near_id,
                 "depends_on": depends_on or [],
                 "shapes_json": shapes_json,
+                "spans": spans or [],
             }
 
             def _call():
@@ -143,10 +154,12 @@ class AuditedToolRunner:
             status: str = "",
             recommendation: str = "",
             flip_condition: str = "",
+            spans: list[str] | None = None,
         ) -> dict:
             """Update an existing whiteboard item's text or status.
 
             item_id must be a real id (n1, n2, ...) from add_item or inspect_board.
+            For a frame or line, spans replaces the full list of item ids it spans.
             """
             args = {
                 "item_id": item_id,
@@ -155,6 +168,7 @@ class AuditedToolRunner:
                 "status": status,
                 "recommendation": recommendation,
                 "flip_condition": flip_condition,
+                "spans": spans or [],
             }
             return await runner.run(
                 session_id,
@@ -168,6 +182,7 @@ class AuditedToolRunner:
                     status=status or None,
                     recommendation=recommendation if recommendation != "" else None,
                     flip_condition=flip_condition if flip_condition != "" else None,
+                    spans=spans or None,
                 ),
             )
 

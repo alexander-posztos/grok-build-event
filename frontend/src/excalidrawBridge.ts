@@ -1,4 +1,4 @@
-import { layoutCard } from "./cardLayout";
+import { layoutText } from "./cardLayout";
 import { convertToExcalidrawElements, getCommonBounds } from "@excalidraw/excalidraw";
 import type { BoardEdge, BoardItem, ItemStatus, SketchShape } from "./types";
 
@@ -47,6 +47,59 @@ const CARD_W = 264;
 const CARD_H = 128;
 const GAP_X = 68;
 const GAP_Y = 54;
+
+const PAD = 16;
+const DIAMOND_W = 300;
+const FRAME_PAD = 28;
+
+type Box = { x: number; y: number; w: number; h: number };
+
+// A straight connector between the facing sides of two boxes, used for arrows and lines.
+function connector(from: Box, to: Box) {
+  const cx = from.x + from.w / 2;
+  const cy = from.y + from.h / 2;
+  const tx = to.x + to.w / 2;
+  const ty = to.y + to.h / 2;
+  const horizontal = Math.abs(tx - cx) >= (from.w + to.w) / 2;
+  const sx = horizontal ? Math.sign(tx - cx) : 0;
+  const sy = horizontal ? 0 : Math.sign(ty - cy);
+  const x = cx + sx * (from.w / 2 + 5);
+  const y = cy + sy * (from.h / 2 + 5);
+  return { x, y, dx: tx - sx * (to.w / 2 + 5) - x, dy: ty - sy * (to.h / 2 + 5) - y };
+}
+
+// The padded box a frame draws around its placed members.
+function frameBox(members: (Box | undefined)[]): Box | undefined {
+  const boxes = members.filter((box) => box !== undefined);
+  if (boxes.length === 0) return undefined;
+  const x = Math.min(...boxes.map((b) => b.x)) - FRAME_PAD;
+  const y = Math.min(...boxes.map((b) => b.y)) - FRAME_PAD;
+  return {
+    x,
+    y,
+    w: Math.max(...boxes.map((b) => b.x + b.w)) + FRAME_PAD - x,
+    h: Math.max(...boxes.map((b) => b.y + b.h)) + FRAME_PAD - y,
+  };
+}
+
+// The red cross-out stroke drawn over a struck item.
+function strikeLine(itemId: string, x: number, y: number, w: number, h: number, groupIds: string[] = []) {
+  return {
+    type: "line",
+    id: `strike-${itemId}`,
+    groupIds,
+    x,
+    y,
+    points: [
+      [0, 0],
+      [w, h],
+    ],
+    strokeColor: "#e11d48",
+    strokeWidth: 3,
+    roughness: 2,
+    customData: { boardItemId: itemId, isStrikeOverlay: true },
+  };
+}
 
 const SKETCH_TITLE_OFFSET = 30;
 const SKETCH_STROKE = "#1e293b";
@@ -167,6 +220,9 @@ export function buildSceneElements(
     return !el.isDeleted && !cd?.boardItemId && !cd?.boardEdgeId;
   });
 
+  const borderless = new Set(
+    items.filter((item) => item.kind === "text" || item.kind === "bullet_list").map((item) => item.id),
+  );
   const existingPos = new Map<string, { x: number; y: number }>();
   const generatedByItem = new Map<string, Record<string, any>[]>();
   for (const el of existingElements) {
@@ -174,7 +230,8 @@ export function buildSceneElements(
     const cd = el.customData as Record<string, unknown> | undefined;
     if (!cd?.boardItemId) continue;
     const itemId = String(cd.boardItemId);
-    if (el.type === "rectangle") {
+    // The shape anchors an item. Borderless text is anchored by its first block.
+    if (el.id === `item-${itemId}` || (el.id === `text-${itemId}-0` && borderless.has(itemId))) {
       existingPos.set(itemId, { x: el.x, y: el.y });
     }
     const group = generatedByItem.get(itemId) || [];
@@ -185,11 +242,22 @@ export function buildSceneElements(
   // Keep local sketch edits through status changes and unrelated board updates.
   const preservedSketch: Record<string, any>[] = [];
 
-  const placed = new Map<string, { x: number; y: number; w: number; h: number }>();
+  const placed = new Map<string, Box>();
+  // Frames and lines between items are laid out after the items they span.
+  const spanning: BoardItem[] = [];
+  const frameBoxes = new Map<string, Box>();
+  const frameOf = new Map<string, string>();
   const skeletons: Record<string, any>[] = [];
 
+  // A newly placed item also stays out of frames it does not belong to.
+  const frames = items.filter((item) => item.kind === "frame");
+  let placing = "";
   const overlapsExisting = (x: number, y: number, w: number, h: number) => {
-    for (const box of placed.values()) {
+    const foreign = frames
+      .filter((frame) => !frame.spans.includes(placing))
+      .map((frame) => frameBox(frame.spans.map((id) => placed.get(id))))
+      .filter((box) => box !== undefined);
+    for (const box of [...placed.values(), ...foreign]) {
       const horiz = x < box.x + box.w + 20 && x + w + 20 > box.x;
       const vert = y < box.y + box.h + 20 && y + h + 20 > box.y;
       if (horiz && vert) return true;
@@ -199,6 +267,7 @@ export function buildSceneElements(
 
   items.forEach((item, index) => {
     const style = STATUS_STYLE[item.status] ?? STATUS_STYLE.assumed;
+    placing = item.id;
 
     if (item.kind === "sketch" && item.shapes && item.shapes.length > 0) {
       const b = shapeBounds(item.shapes);
@@ -254,9 +323,32 @@ export function buildSceneElements(
       return;
     }
 
-    const { height, blocks, padding } = layoutCard(item, CARD_W);
+    if (item.kind === "frame" || (item.kind === "line" && item.spans.length === 2)) {
+      spanning.push(item);
+      return;
+    }
+
+    // Size the shape around its text. Ellipses and diamonds grow until the text fits inside.
+    const kind = item.kind;
+    const plain = borderless.has(item.id);
+    const centered = kind === "ellipse" || kind === "diamond";
+    const text = layoutText(item, plain ? CARD_W : kind === "diamond" ? 140 : kind === "ellipse" ? 168 : CARD_W - 2 * PAD);
+    let w = CARD_W;
+    let height = text.height + 2 * PAD;
+    if (kind === "ellipse") {
+      height = Math.max(110, (text.height + PAD) / Math.sqrt(1 - ((text.width + PAD) / w) ** 2));
+    } else if (kind === "diamond") {
+      w = DIAMOND_W;
+      height = Math.max(120, (text.height + PAD) / (1 - (text.width + PAD) / w));
+    } else if (kind === "line") {
+      height = 0;
+    } else if (plain) {
+      w = text.width;
+      height = text.height;
+    }
+
     const groupIds = [`card-${item.id}`];
-    const note = item.kind === "note";
+    const note = kind === "note";
     const sticky = note && item.status === "assumed";
 
     let x: number;
@@ -269,7 +361,7 @@ export function buildSceneElements(
       const anchor = placed.get(item.near_id)!;
       x = anchor.x + anchor.w + GAP_X;
       y = anchor.y;
-      while (overlapsExisting(x, y, CARD_W, height)) {
+      while (overlapsExisting(x, y, w, height)) {
         y += height + GAP_Y;
       }
     } else {
@@ -277,39 +369,66 @@ export function buildSceneElements(
       const row = Math.floor(index / 3);
       x = 80 + col * (CARD_W + GAP_X);
       y = 90 + row * (CARD_H + GAP_Y + 40);
-      while (overlapsExisting(x, y, CARD_W, height)) {
+      while (overlapsExisting(x, y, w, height)) {
         y += height + GAP_Y;
       }
     }
 
-    placed.set(item.id, { x, y, w: CARD_W, h: height });
+    placed.set(item.id, { x, y, w, h: height });
 
-    skeletons.push({
-      type: "rectangle",
-      id: `item-${item.id}`,
-      x,
-      y,
-      width: CARD_W,
-      height,
+    const stroke = {
       strokeColor: sticky ? "#fde68a" : style.strokeColor,
-      backgroundColor: sticky ? "#fffbeb" : style.backgroundColor,
-      fillStyle: "solid",
       strokeStyle: sticky ? "solid" : style.strokeStyle,
       strokeWidth: item.status === "open" || item.status === "flagged" ? 2.5 : note ? 1 : 1.5,
-      roughness: item.kind === "sketch" ? 2 : 1,
       opacity: style.opacity,
-      roundness: note ? null : { type: 3 },
       customData: { boardItemId: item.id },
-      groupIds,
-    });
+    };
 
-    blocks.forEach(({ y: offset, ...block }, i) => {
+    if (kind === "line") {
+      skeletons.push({
+        type: "line",
+        id: `item-${item.id}`,
+        x,
+        y,
+        points: [
+          [0, 0],
+          [w, 0],
+        ],
+        ...stroke,
+      });
+      if (item.status === "struck") skeletons.push(strikeLine(item.id, x + w / 2 - 12, y - 12, 24, 24));
+      return;
+    }
+
+    if (!plain) {
+      skeletons.push({
+        type: centered ? kind : "rectangle",
+        id: `item-${item.id}`,
+        x,
+        y,
+        width: w,
+        height,
+        backgroundColor: sticky ? "#fffbeb" : style.backgroundColor,
+        fillStyle: "solid",
+        roughness: 1,
+        roundness: note || centered ? null : { type: 3 },
+        groupIds,
+        ...stroke,
+      });
+    }
+
+    const top = plain ? y : y + (height - text.height) / 2;
+    text.blocks.forEach(({ y: offset, width: _, ...block }, i) => {
       skeletons.push({
         type: "text",
         id: `text-${item.id}-${i}`,
-        x: x + padding,
-        y: y + offset,
+        // Excalidraw reads x as the middle of center-aligned text.
+        x: centered ? x + w / 2 : plain ? x : x + PAD,
+        y: top + offset,
         ...block,
+        // Borderless text has no outline, so its title carries the status color.
+        ...(plain && i === 0 && item.status !== "assumed" ? { strokeColor: style.strokeColor } : {}),
+        textAlign: centered ? "center" : "left",
         fontFamily: 2,
         lineHeight: 1.3,
         opacity: style.opacity,
@@ -319,49 +438,78 @@ export function buildSceneElements(
     });
 
     if (item.status === "struck") {
-      skeletons.push({
-        type: "line",
-        id: `strike-${item.id}`,
-        groupIds,
-        x: x + 10,
-        y: y + 10,
-        points: [
-          [0, 0],
-          [CARD_W - 20, height - 20],
-        ],
-        strokeColor: "#e11d48",
-        strokeWidth: 3,
-        roughness: 2,
-        customData: { boardItemId: item.id, isStrikeOverlay: true },
-      });
+      // Stay inside the outline. A diamond or ellipse does not reach its corners.
+      const ix = plain ? 0 : kind === "diamond" ? w / 4 : kind === "ellipse" ? w * 0.15 : 10;
+      const iy = plain ? 0 : kind === "diamond" ? height / 4 : kind === "ellipse" ? height * 0.15 : 10;
+      skeletons.push(strikeLine(item.id, x + ix, y + iy, w - 2 * ix, height - 2 * iy, groupIds));
     }
   });
+
+  for (const item of spanning) {
+    const style = STATUS_STYLE[item.status] ?? STATUS_STYLE.assumed;
+    const boxes = item.spans.map((id) => placed.get(id)).filter((box) => box !== undefined);
+    if (item.kind === "line") {
+      if (boxes.length !== 2) continue;
+      const c = connector(boxes[0], boxes[1]);
+      skeletons.push({
+        type: "line",
+        id: `item-${item.id}`,
+        x: c.x,
+        y: c.y,
+        points: [
+          [0, 0],
+          [c.dx, c.dy],
+        ],
+        strokeColor: style.strokeColor,
+        strokeStyle: style.strokeStyle,
+        strokeWidth: item.status === "open" || item.status === "flagged" ? 2.5 : 1.5,
+        opacity: style.opacity,
+        customData: { boardItemId: item.id },
+      });
+      placed.set(item.id, {
+        x: Math.min(c.x, c.x + c.dx),
+        y: Math.min(c.y, c.y + c.dy),
+        w: Math.abs(c.dx),
+        h: Math.abs(c.dy),
+      });
+      if (item.status === "struck") {
+        skeletons.push(strikeLine(item.id, c.x + c.dx / 2 - 12, c.y + c.dy / 2 - 12, 24, 24));
+      }
+      continue;
+    }
+
+    const box = frameBox(boxes);
+    if (!box) continue;
+    const frameId = `item-${item.id}`;
+    // Excalidraw draws frames in one fixed style, so a frame shows no status besides the cross-out.
+    skeletons.push({
+      type: "frame",
+      id: frameId,
+      name: item.title,
+      children: [],
+      customData: { boardItemId: item.id },
+    });
+    frameBoxes.set(frameId, box);
+    placed.set(item.id, box);
+    for (const id of item.spans) frameOf.set(id, frameId);
+    if (item.status === "struck") skeletons.push(strikeLine(item.id, box.x, box.y, box.w, box.h));
+  }
 
   for (const edge of edges) {
     const from = placed.get(edge.from_id);
     const to = placed.get(edge.to_id);
     if (!from || !to) continue;
     // Attach to facing sides, including connections to earlier cards and other rows.
-    const cx = from.x + from.w / 2;
-    const cy = from.y + from.h / 2;
-    const tx = to.x + to.w / 2;
-    const ty = to.y + to.h / 2;
-    const horizontal = Math.abs(tx - cx) >= (from.w + to.w) / 2;
-    const sx = horizontal ? Math.sign(tx - cx) : 0;
-    const sy = horizontal ? 0 : Math.sign(ty - cy);
-    const startX = cx + sx * (from.w / 2 + 5);
-    const startY = cy + sy * (from.h / 2 + 5);
-    const dx = tx - sx * (to.w / 2 + 5) - startX;
-    const dy = ty - sy * (to.h / 2 + 5) - startY;
+    const c = connector(from, to);
 
     skeletons.push({
       type: "arrow",
       id: `edge-${edge.id}`,
-      x: startX,
-      y: startY,
+      x: c.x,
+      y: c.y,
       points: [
         [0, 0],
-        [dx, dy],
+        [c.dx, c.dy],
       ],
       strokeColor: edge.is_dependency ? "#64748b" : "#94a3b8",
       strokeStyle: edge.is_dependency ? "solid" : "dashed",
@@ -377,14 +525,18 @@ export function buildSceneElements(
 
   // Bound labels belong to the same item or edge as their container.
   const tags = new Map(skeletons.map((el) => [el.id, el.customData]));
-  const tagged = converted.map((el) => {
-    if (el.type !== "text" || !el.containerId) return el;
-    return { ...el, customData: tags.get(el.containerId) };
-  });
+  // Frames are sized around their items here, and every part of a framed item joins the frame.
+  const settle = (el: Record<string, any>) => {
+    if (el.type === "text" && el.containerId) el = { ...el, customData: tags.get(el.containerId) };
+    const box = frameBoxes.get(el.id);
+    if (box) return { ...el, x: box.x, y: box.y, width: box.w, height: box.h };
+    const frameId = frameOf.get(String(el.customData?.boardItemId ?? "")) ?? null;
+    return el.frameId === frameId ? el : { ...el, frameId };
+  };
 
   // Keep preserved sketches and user freehand strokes above generated cards so
   // drawings, circles, and cross-outs stay visible.
-  return [...tagged, ...preservedSketch, ...userElements];
+  return [...converted.map(settle), ...preservedSketch.map(settle), ...userElements];
 }
 
 export function extractSelectedBoardIds(

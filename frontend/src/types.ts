@@ -1,5 +1,7 @@
 export type ItemStatus = "assumed" | "open" | "settled" | "struck" | "flagged";
-export type ItemKind = "card" | "note" | "bullet_list" | "sketch";
+// "card" is the old name for "rectangle" and still appears on stored boards.
+export type ItemKind =
+  | "rectangle" | "ellipse" | "diamond" | "text" | "bullet_list" | "note" | "line" | "frame" | "sketch" | "card";
 
 // Validated by the backend; coordinates are local to the sketch, origin 0,0.
 export type SketchShape =
@@ -33,6 +35,8 @@ export interface BoardItem {
   near_id: string;
   flag_reason: string;
   shapes: SketchShape[];
+  // Item ids a frame groups, or the two a line runs between.
+  spans: string[];
   created_at: number;
   updated_at: number;
 }

@@ -5,7 +5,9 @@ import math
 from collections import deque
 
 VALID_STATUSES = {"assumed", "open", "settled", "struck", "flagged"}
-VALID_KINDS = {"card", "note", "bullet_list", "sketch"}
+VALID_KINDS = {"rectangle", "ellipse", "diamond", "text", "bullet_list", "note", "line", "frame", "sketch"}
+# A frame is drawn around the items it spans, a line runs between two of them.
+SPAN_KINDS = {"line", "frame"}
 
 # Primitive sketch shapes the frontend turns into native Excalidraw elements.
 # Boxes take x/y/width/height, connectors take x1/y1/x2/y2, text takes x/y/text.
@@ -103,24 +105,47 @@ class BoardService:
             f"(current board: {listing})."
         )
 
+    def _resolve_spans(self, session_id, kind, spans, own_id=""):
+        """Resolves the item ids a line or frame spans. Lines and frames cannot be spanned."""
+        if kind not in SPAN_KINDS:
+            if spans:
+                raise BoardError('spans are only allowed with kind="line" or kind="frame"')
+            return []
+        ids = []
+        for ref in spans or []:
+            target = self._resolve_item(session_id, ref, role="spans id")
+            if target["kind"] in SPAN_KINDS or target["id"] == own_id:
+                raise BoardError("spans must reference shapes or text, not lines or frames")
+            if target["id"] not in ids:
+                ids.append(target["id"])
+        if kind == "frame" and not ids:
+            raise BoardError("A frame needs spans, the ids of the items it groups. Add those items first.")
+        if kind == "line" and len(ids) not in (0, 2):
+            raise BoardError("A line spans exactly two item ids, or none for a free divider line")
+        return ids
+
     def add_item(
         self,
         session_id,
         title,
         body="",
-        kind="card",
+        kind="rectangle",
         status="assumed",
         recommendation="",
         flip_condition="",
         near_id="",
         depends_on=None,
         shapes=None,
+        spans=None,
     ):
         self._require_session(session_id)
         if not title or not title.strip():
             raise BoardError("title is required")
         if status not in VALID_STATUSES:
             raise BoardError(f"status must be one of {sorted(VALID_STATUSES)}")
+        # "card" is the old name for a rectangle. Boards stored before the rename still use it.
+        if kind == "card":
+            kind = "rectangle"
         if kind not in VALID_KINDS:
             raise BoardError(f"kind must be one of {sorted(VALID_KINDS)}")
 
@@ -128,6 +153,7 @@ class BoardService:
             shapes = validate_shapes(shapes)
         elif shapes:
             raise BoardError('shapes are only allowed with kind="sketch"')
+        spans = self._resolve_spans(session_id, kind, spans)
 
         dep_items = [
             self._resolve_item(session_id, dep_id, role="depends_on id")
@@ -144,6 +170,7 @@ class BoardService:
             flip_condition=flip_condition.strip(),
             near_id=near_id.strip(),
             shapes=shapes or [],
+            spans=spans,
         )
 
         edges = []
@@ -169,6 +196,7 @@ class BoardService:
         recommendation=None,
         flip_condition=None,
         shapes=None,
+        spans=None,
     ):
         self._require_session(session_id)
         existing = self._resolve_item(session_id, item_id)
@@ -196,6 +224,9 @@ class BoardService:
             if existing["kind"] != "sketch":
                 raise BoardError('shapes are only allowed with kind="sketch"')
             fields["shapes"] = validate_shapes(shapes)
+        # Replaces the whole list, so a frame can take in items added after it.
+        if spans is not None:
+            fields["spans"] = self._resolve_spans(session_id, existing["kind"], spans, own_id=item_id)
 
         updated = self.store.update_item(session_id, item_id, **fields)
         return {"item": updated}
@@ -296,6 +327,7 @@ class BoardService:
                 "recommendation": it["recommendation"],
                 "flip_condition": it["flip_condition"],
                 "flag_reason": it["flag_reason"],
+                "spans": it["spans"],
             }
             for it in board["items"]
         ]
@@ -330,6 +362,9 @@ class BoardService:
         lines = [f"# {board['session']['title']}", ""]
         items_by_status = {status: [] for _, status in sections}
         for item in board["items"]:
+            # Lines and frames are layout, not decisions.
+            if item["kind"] in SPAN_KINDS:
+                continue
             items_by_status.setdefault(item["status"], []).append(item)
 
         for heading, status in sections:
