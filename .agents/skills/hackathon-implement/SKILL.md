@@ -84,7 +84,7 @@ A rejected push means main moved, so repeat all three lines. In a conflict keep 
 .agents/skills/hackathon-implement/serve.sh N stop
 ```
 
-Give the commit hash on main, what you verified and what later issues need to know, in a few lines. Then end the message as the "Finishing a GitHub issue" section of `AGENTS.md` says.
+Close the issue with `gh issue close N`. Then finish in the order the "Finishing a GitHub issue" section of `AGENTS.md` gives: the report (commit hash on main, what you verified, what later issues need to know), the annotated image, and the status card as the very last action so it sits at the bottom.
 
 ## Gotchas
 
@@ -92,4 +92,4 @@ Give the commit hash on main, what you verified and what later issues need to kn
 - The Vite proxy reads `BACKEND_PORT`. A frontend started by hand without it talks to the demo backend on 8000.
 - A fresh worktree has no `.env.local*`, `.venv` or `node_modules`. `serve.sh` handles all three.
 - The board lives in `whiteboard.sqlite3` at the root of each checkout, so your worktree starts with its own empty board.
-- GitHub stays read-only for you. Alex closes issues himself, and work lands by push, so there are no PRs, comments or issue edits.
+- Work lands by push, so there are no PRs. Closing your own issue is the only write you make on GitHub.
