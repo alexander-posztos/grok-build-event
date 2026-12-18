@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from backend.app import create_app
+from backend.recording import redact
 
 LOCAL = {"origin": "http://127.0.0.1:5173"}
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -44,6 +45,18 @@ def test_record_only_between_start_and_stop(tmp_path):
         summary = json.loads((path / "run.json").read_text())
         assert summary["session_id"] == sid and summary["status"] == "stopped"
         assert summary["events"]["tool"] == 2
+
+
+@pytest.mark.parametrize("text", ["Auth Service", "OAuth login", "API Key Store", "the cookie banner",
+                                  "Redis keeps the session token warm"])
+def test_plain_mentions_of_auth_words_are_kept(text):
+    assert redact(text) == text
+
+
+@pytest.mark.parametrize("text", ["token: abc123", "password=hunter2", 'api_key = "x"',
+                                  "Authorization: Bearer abc", "sk-abc123def"])
+def test_secret_shapes_are_redacted(text):
+    assert redact(text) == "[redacted]"
 
 
 def test_isolated_runs_and_interrupted_connection(tmp_path):

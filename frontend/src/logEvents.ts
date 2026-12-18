@@ -28,13 +28,13 @@ export function mergeTools(events: DebugEvent[], logs: ToolLogEntry[]) {
   return [...timeline.values()].sort((a, b) => b.time - a.time).slice(0, HISTORY_LIMIT);
 }
 
-// Hide the whole field if a secret appears in free text, including multi-word values.
+// Hide the whole field if free text holds a secret shape: a keyword assignment like `token: x` or a known
+// credential value. Plain mentions like "Auth Service" or "session token" stay visible.
 const secretKey = /token|passw(?:or)?d|secret|credential|(?:api|access|private)[-_ ]?key|authorization|cookie|^auth$/i;
-const secretAssignment = /(?:token|passw(?:or)?d|secret|credentials?|(?:api|access|private)[-_ ]?key|authorization|cookie|auth)["']?(?:\s*[:=]|\s+\S)/i;
+const secretAssignment = /(?:token|passw(?:or)?d|secret|credentials?|(?:api|access|private)[-_ ]?key|authorization|cookie|auth)["']?\s*[:=]\s*\S/i;
 const secretValue = /\b(?:bearer|basic)\s+\S+|:\/\/[^\s/]+@|\b(?:eyJ[\w-]+\.[\w-]+\.|sk-|gh[pousr]_|github_pat_|AKIA)[\w-]+|BEGIN [\w ]*PRIVATE KEY/i;
 
 export function displayDetail(value: unknown): string {
-  if (value === "Voice credentials missing in backend.") return value;
   const clean = (key: string, field: unknown) =>
     secretKey.test(key) || (typeof field === "string" && (secretAssignment.test(field) || secretValue.test(field)))
       ? "[redacted]" : field;

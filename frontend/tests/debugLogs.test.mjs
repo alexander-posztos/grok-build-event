@@ -26,7 +26,7 @@ test("credentials in structured details, errors and transcripts never reach the 
   for (const text of [
     "Error: Bearer private", "https://foo:private@host", "wss://host?access_token=private",
     "eyJprivate.eyJprivate.signature", 'data: {"password":"private stuff"}', "MAZED_API_KEY=private",
-    "my API key is private", "sk-proj-private123456", "ghp_private123456",
+    "sk-proj-private123456", "ghp_private123456",
   ]) assert.doesNotMatch(displayDetail(text), /private/);
 });
 
@@ -41,13 +41,15 @@ test("selected categories combine and errors only narrows them without hiding fa
   assert.deepEqual(filterEvents(events, [], false), events);
 });
 
-test("redacts CLI flags, environment assignments, and credentials separated by whitespace", () => {
-  for (const value of [
-    "MAZED_API_KEY private", "--api-key private", "my token private", {access_key: "private"},
-    "password private", { clientSecret: "private" }, "api key private", "Authorization Basic private",
-    "my credential is private", "credentials private", "credentials: private",
-  ]) assert.doesNotMatch(displayDetail(value), /private/);
-  assert.equal(displayDetail("Voice credentials missing in backend."), "Voice credentials missing in backend.");
+test("free text is redacted for assignments and credential values, not for plain mentions", () => {
+  for (const text of [
+    "token: abc123", "password=hunter2", 'api_key = "x"', "Authorization: Bearer abc", "sk-abc123def",
+    "--api-key=private", "Authorization Basic private",
+  ]) assert.equal(displayDetail(text), "[redacted]");
+  for (const text of [
+    "Auth Service", "OAuth login", "API Key Store", "the cookie banner", "Redis keeps the session token warm",
+    "Voice credentials missing in backend.",
+  ]) assert.equal(displayDetail(text), text);
 });
 
 test("only final transcripts from the local user and Percept reach the recording", async () => {
