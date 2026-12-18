@@ -486,6 +486,12 @@ def test_instructions_say_the_whiteboard_is_the_only_screen():
     assert "no chat window or chat history and only sees the whiteboard" in SYSTEM_INSTRUCTIONS
 
 
+def test_instructions_forbid_narrating_drawing():
+    from backend.agent import SYSTEM_INSTRUCTIONS
+
+    assert "Never narrate or announce your drawing" in SYSTEM_INSTRUCTIONS
+
+
 def test_mute_all_silences_percept_until_resumed(tmp_path):
     from types import SimpleNamespace
 
