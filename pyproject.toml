@@ -1,0 +1,20 @@
+[project]
+name = "grok-build-event"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "livekit-agents~=1.8",
+    "livekit-plugins-mazed",
+    "python-dotenv>=1.2.4",
+]
+
+[tool.uv.sources]
+livekit-plugins-mazed = { url = "https://percept.mazed.ai/downloads/livekit_plugins_mazed-0.1.0-py3-none-any.whl" }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "demo"]
