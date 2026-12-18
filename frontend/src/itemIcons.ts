@@ -1,18 +1,21 @@
-// Sketched symbols for option items, so two choices read apart at a glance. iconFor picks one
-// from the option's name, iconSkeletons draws it as native Excalidraw shapes in a square slot.
+// Sketched symbols drawn on items as native Excalidraw shapes in a square slot. An item's icon
+// field names one of the built-in ones (VALID_ICONS in backend/board.py). Options without one
+// get iconFor's pick from their name, so two choices read apart at a glance.
 
 export type IconName =
-  | "database" | "file" | "cloud" | "server" | "phone" | "browser" | "person" | "bolt" | "money" | "lock" | "monogram";
+  | "database" | "server" | "user" | "cloud" | "browser" | "mobile" | "check"
+  | "warning" | "lock" | "api" | "queue" | "clock" | "gear" | "doc"
+  | "bolt" | "money" | "monogram";
 
 // First match wins, so "Postgres on AWS" is a database and "Self-hosted" a server, not a cloud.
 const KEYWORDS: [IconName, RegExp][] = [
-  ["file", /\b(sqlite|duckdb|files?|json|csv|spreadsheets?|excel|markdown|local storage)\b/i],
+  ["doc", /\b(sqlite|duckdb|files?|json|csv|spreadsheets?|excel|markdown|local storage)\b/i],
   ["database", /\b(postgres(ql)?|mysql|mariadb|mongo(db)?|redis|dynamo(db)?|supabase|firestore|firebase|databases?|db|oracle|cockroach(db)?|planetscale|neon|sql server)\b/i],
-  ["phone", /\b(mobile|phones?|ios|android|flutter|react native|native apps?)\b/i],
+  ["mobile", /\b(mobile|phones?|ios|android|flutter|react native|native apps?)\b/i],
   ["browser", /\b(web|browsers?|websites?|web ?apps?|frontend|react|vue|svelte|next(\.js)?|pwa|html)\b/i],
   ["server", /\b(servers?|vps|self-?host(ed)?|docker|kubernetes|k8s|on-?prem(ise)?|bare metal|backend|ec2)\b/i],
   ["cloud", /\b(cloud|aws|gcp|azure|vercel|netlify|heroku|fly(\.io)?|render|cloudflare|serverless|hosted|managed|saas)\b/i],
-  ["person", /\b(team|users?|hire|hiring|human|manual|person|people|contractors?|freelancers?|in-?house|agency)\b/i],
+  ["user", /\b(team|users?|hire|hiring|human|manual|person|people|contractors?|freelancers?|in-?house|agency)\b/i],
   ["bolt", /\b(fast|faster|speed|real-?time|cache|caching|performance|instant)\b/i],
   ["money", /(\$|€|\b(cost|cheap|cheaper|budget|price|pricing|paid|free|money)\b)/i],
   ["lock", /\b(security|secure|auth|login|private|encryption|password)\b/i],
@@ -46,7 +49,7 @@ function parts(icon: IconName, name: string): Part[] {
         { path: [[6, 6.5], [6, 33], ...arc(20, 33, 14, 180, 0).map(([x, y]): Point => [x, 33 + (y - 33) * 0.32]), [34, 6.5]] },
         { path: arc(20, 19, 14, 180, 0).map(([x, y]): Point => [x, 19 + (y - 19) * 0.32]) },
       ];
-    case "file":
+    case "doc":
       return [
         { path: [[8, 2], [24, 2], [33, 11], [33, 38], [8, 38], [8, 2]] },
         { path: [[24, 2], [24, 11], [33, 11]] },
@@ -70,7 +73,7 @@ function parts(icon: IconName, name: string): Part[] {
         { box: "rectangle", x: 3, y: y + 1, w: 34, h: 10, round: true },
         { box: "ellipse", x: 29, y: y + 4.5, w: 3, h: 3, fill: true },
       ]);
-    case "phone":
+    case "mobile":
       return [
         { box: "rectangle", x: 10, y: 1, w: 20, h: 38, round: true },
         { path: [[16, 34], [24, 34]] },
@@ -82,10 +85,47 @@ function parts(icon: IconName, name: string): Part[] {
         { box: "ellipse", x: 8, y: 8, w: 2.5, h: 2.5, fill: true },
         { box: "ellipse", x: 13, y: 8, w: 2.5, h: 2.5, fill: true },
       ];
-    case "person":
+    case "user":
       return [
         { box: "ellipse", x: 13, y: 3, w: 14, h: 14 },
         { path: [[6, 38], ...arc(20, 38, 14, 180, 360, 10)] },
+      ];
+    case "check":
+      return [
+        { box: "ellipse", x: 3, y: 3, w: 34, h: 34 },
+        { path: [[11, 21], [17, 27], [29, 13]] },
+      ];
+    case "warning":
+      return [
+        { path: [[20, 3], [38, 36], [2, 36], [20, 3]] },
+        { path: [[20, 15], [20, 25]] },
+        { box: "ellipse", x: 18.5, y: 29, w: 3, h: 3, fill: true },
+      ];
+    case "api":
+      return [
+        { path: [[13, 11], [4, 20], [13, 29]] },
+        { path: [[27, 11], [36, 20], [27, 29]] },
+        { path: [[23, 8], [17, 32]] },
+      ];
+    case "queue":
+      return [
+        ...[1, 11, 21].map((x): Part => ({ box: "rectangle", x, y: 12, w: 8, h: 16 })),
+        { path: [[31, 20], [39, 20]] },
+        { path: [[35, 16], [39, 20], [35, 24]] },
+      ];
+    case "clock":
+      return [
+        { box: "ellipse", x: 3, y: 3, w: 34, h: 34 },
+        { path: [[20, 10], [20, 20], [27, 25]] },
+      ];
+    case "gear":
+      return [
+        { box: "ellipse", x: 8, y: 8, w: 24, h: 24 },
+        { box: "ellipse", x: 15, y: 15, w: 10, h: 10 },
+        // Eight teeth, each a short spoke from the rim outwards.
+        ...[0, 45, 90, 135, 180, 225, 270, 315].map((deg): Part => ({
+          path: [arc(20, 20, 12, deg, deg, 1)[0], arc(20, 20, 18, deg, deg, 1)[0]],
+        })),
       ];
     case "bolt":
       return [{ path: [[22, 1], [8, 23], [19, 23], [15, 39], [32, 15], [21, 15], [26, 1], [22, 1]] }];

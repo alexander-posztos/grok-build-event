@@ -9,6 +9,7 @@ from backend.board import (
     BoardError,
     normalize_text,
     parse_shapes_json,
+    validate_icon,
     validate_shapes,
 )
 
@@ -28,6 +29,7 @@ def operate(
     spans=None,
     relation="",
     between=None,
+    icon="",
 ):
     board.require_session(session_id)
     if not title or not title.strip():
@@ -44,6 +46,7 @@ def operate(
         shapes = validate_shapes(shapes)
     elif shapes:
         raise BoardError('shapes are only allowed with kind="sketch"')
+    icon = validate_icon(icon, kind)
     spans = board.resolve_spans(session_id, kind, spans)
     placement = board.resolve_placement(session_id, near_id, relation, between)
     if placement and spans:
@@ -66,6 +69,7 @@ def operate(
         shapes=shapes or [],
         spans=spans,
         placement=placement,
+        icon=icon,
     )
 
     edges = [
@@ -96,9 +100,17 @@ def build(runner, session_id):
         allow_duplicate: bool = False,
         relation: str = "",
         between: list[str] | None = None,
+        icon: str = "",
     ) -> dict:
         """Add one item to the whiteboard. Every shape is its own item: "two
         circles" is two calls with kind="ellipse", never one item describing both.
+        Keep the title to one to four words and let the shape and icon carry it.
+
+        icon draws a built-in symbol on a rectangle, ellipse, diamond, note,
+        or option: database, server, user, cloud, browser, mobile, check,
+        warning, lock, api, queue, clock, gear, or doc. Give every block a
+        fitting icon, such as database for storage, server for a backend,
+        check for tests, user for a person or role.
 
         kind is rectangle, ellipse, or diamond (a shape holding the title and
         body), text or bullet_list (written on the board without a box), note
@@ -144,6 +156,7 @@ def build(runner, session_id):
             "allow_duplicate": allow_duplicate,
             "relation": relation,
             "between": between or [],
+            "icon": icon,
         }
 
         # A failed add shifts every id the agent might have guessed for later items, so say so.

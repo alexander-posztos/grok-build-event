@@ -1096,3 +1096,27 @@ def test_replace_item_keeps_id_spot_and_connections(tmp_path):
     ):
         assert isinstance(replace(**bad), str), bad
     assert store.get_item(sid, "n1")["title"] == "Customer"
+
+
+def test_icons_are_validated_persisted_and_replaced(tmp_path):
+    _, app = make_client(tmp_path)
+    store = app.state.store
+    sid = store.create_session()["id"]
+    tools = app.state.runner.build_tools(sid)
+
+    def call(name, **args):
+        result = asyncio.run(run_tool(tools, {"name": name, "arguments": json.dumps(args)}))
+        return result["output"] if result["error"] else json.loads(result["output"])
+
+    assert call("add_item", title="Postgres", icon="Database")["item"]["icon"] == "database"
+    assert call("add_item", title="Tests", kind="ellipse")["item"]["icon"] == ""
+    for bad in ({"icon": "unicorn"}, {"icon": "check", "kind": "text"}, {"icon": 0}):
+        assert "icon" in call("add_item", title="Bad", **bad), bad
+    assert len(store.list_items(sid)) == 2
+
+    assert call("replace_item", item_id="Tests", title="Tests", kind="ellipse", icon="check")["item"]["icon"] == "check"
+    assert "No change" in call("replace_item", item_id="n2", title="Tests", kind="ellipse", icon="check")
+    assert call("replace_item", item_id="Postgres", title="Postgres")["item"]["icon"] == ""
+    assert [it.get("icon") for it in call("inspect_board")["items"]] == [None, "check"]
+    # The icon lives in SQLite, so a fresh store over the same file reads it back.
+    assert type(store)(store.db_path).get_item(sid, "n2")["icon"] == "check"

@@ -1,4 +1,5 @@
 import { anchor, facingSides } from "../arrowRouting";
+import { iconSkeletons, type IconName } from "../itemIcons";
 import type { BoardItem, ItemStatus } from "../types";
 
 // What a renderer in this folder gets for one item. buildSceneElements makes one per item.
@@ -104,6 +105,19 @@ export function outline(item: BoardItem, thin = 1.5) {
     opacity: style.opacity,
     customData: { boardItemId: item.id },
   };
+}
+
+// An item's icon is an ICON square. Cards put it left of their text, ellipses and diamonds above it.
+export const ICON = 40;
+export const ICON_GAP = 14;
+
+// The icon's elements with their top-left corner at (x, y), grouped with the item.
+export function iconElements(item: BoardItem, icon: IconName, x: number, y: number, groupIds: string[]) {
+  return iconSkeletons(icon, item.title, x, y, "#334155", `icon-${item.id}`, {
+    groupIds,
+    opacity: statusStyle(item).opacity,
+    customData: { boardItemId: item.id },
+  });
 }
 
 // Text elements for an item's laid out blocks. x is the left edge, or the middle when centered.

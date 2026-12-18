@@ -1,3 +1,4 @@
+import type { IconName } from "./itemIcons";
 import type { Relation } from "./placement";
 
 export type ItemStatus = "assumed" | "open" | "settled" | "flagged";
@@ -44,6 +45,8 @@ export interface BoardItem {
   // Where the item goes when it is first laid out, relative to the items in ids. move_item and
   // arrange_items stamp it with at, so the canvas lays the item out again.
   placement: { relation?: Relation; ids?: string[]; at?: number };
+  // A built-in symbol drawn on the shape (itemIcons.ts), or "" for none.
+  icon?: IconName | "";
   created_at: number;
   updated_at: number;
 }

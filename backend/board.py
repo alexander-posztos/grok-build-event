@@ -1,4 +1,4 @@
-"""Shared board vocabulary: kinds, statuses, sketch shape validation, the item lookups every tool uses and repositioning.
+"""Shared board vocabulary: kinds, statuses, icons, sketch shape validation, the item lookups every tool uses and repositioning.
 
 The operations themselves live one per module in backend/tools."""
 
@@ -13,6 +13,13 @@ VALID_KINDS = {"rectangle", "ellipse", "diamond", "text", "bullet_list", "note",
 SPAN_KINDS = {"line", "frame"}
 # Where a new item goes relative to one existing item. "between" takes two.
 RELATIONS = {"left_of", "right_of", "above", "below"}
+# Built-in symbols the frontend draws on a shape item (frontend/src/itemIcons.ts), so the agent
+# never has to invent coordinates for a recognizable picture.
+VALID_ICONS = {
+    "database", "server", "user", "cloud", "browser", "mobile", "check",
+    "warning", "lock", "api", "queue", "clock", "gear", "doc",
+}
+ICON_KINDS = {"rectangle", "ellipse", "diamond", "note", "option"}
 
 # Primitive sketch shapes the frontend turns into native Excalidraw elements.
 # Boxes take x/y/width/height, connectors take x1/y1/x2/y2, text takes x/y/text.
@@ -66,6 +73,20 @@ def validate_shapes(shapes):
         if kind in BOX_TYPES and min(shape["width"], shape["height"]) <= 0:
             raise BoardError(f"Shape {i} needs positive width and height")
     return shapes
+
+
+def validate_icon(icon, kind):
+    """Checks an add_item or replace_item icon. Empty means none (an option then picks one from its name)."""
+    if not isinstance(icon, str):
+        raise BoardError("icon must be a string")
+    icon = icon.strip().lower()
+    if not icon:
+        return ""
+    if icon not in VALID_ICONS:
+        raise BoardError(f"icon must be one of {sorted(VALID_ICONS)}, or empty for none")
+    if kind not in ICON_KINDS:
+        raise BoardError(f"icon is only drawn on {sorted(ICON_KINDS)} items")
+    return icon
 
 
 def normalize_text(value, kind):

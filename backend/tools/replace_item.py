@@ -9,6 +9,7 @@ from backend.board import (
     BoardError,
     normalize_text,
     parse_shapes_json,
+    validate_icon,
     validate_shapes,
 )
 
@@ -28,6 +29,7 @@ def operate(
     relation="",
     between=None,
     keep_connections=True,
+    icon="",
 ):
     """Every field the call leaves out goes back to its default, as on a new item.
 
@@ -50,6 +52,7 @@ def operate(
         shapes = validate_shapes(shapes)
     elif shapes:
         raise BoardError('shapes are only allowed with kind="sketch"')
+    icon = validate_icon(icon, kind)
     placement = board.resolve_placement(session_id, near_id, relation, between)
     fields = {
         "title": title.strip(),
@@ -60,6 +63,7 @@ def operate(
         "flip_condition": flip_condition.strip(),
         "flag_reason": "",
         "shapes": shapes or [],
+        "icon": icon,
     }
     if placement:
         fields["placement"] = board.stamp_placement(old, placement)
@@ -94,6 +98,7 @@ def build(runner, session_id):
         relation: str = "",
         between: list[str] | None = None,
         keep_connections: bool = True,
+        icon: str = "",
     ) -> dict:
         """Replace an item with a fresh one in one call. Use it whenever the
         user wants something changed, fixed, or redrawn as something else,
@@ -118,6 +123,7 @@ def build(runner, session_id):
             "relation": relation,
             "between": between or [],
             "keep_connections": keep_connections,
+            "icon": icon,
         }
 
         def _call():

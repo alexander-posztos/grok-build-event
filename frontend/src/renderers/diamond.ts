@@ -1,14 +1,17 @@
 import { layoutText } from "../cardLayout";
 import type { BoardItem } from "../types";
-import { PAD, outline, statusStyle, textElements, type SceneContext } from "./shared";
+import { ICON, PAD, iconElements, outline, statusStyle, textElements, type SceneContext } from "./shared";
 
 const DIAMOND_W = 300;
 
-// Grows taller until the centered text fits inside the diamond.
+// Grows taller until the centered text, and the icon above it, fit inside the diamond.
 export default function diamond(item: BoardItem, ctx: SceneContext) {
   const text = layoutText(item, 140);
+  const head = item.icon ? ICON + 8 : 0;
+  const contentW = Math.max(text.width, head && ICON);
+  const contentH = text.height + head;
   const w = DIAMOND_W;
-  const h = Math.max(120, (text.height + PAD) / (1 - (text.width + PAD) / w));
+  const h = Math.max(120, (contentH + PAD) / (1 - (contentW + PAD) / w));
   const { x, y } = ctx.place(w, h);
   const groupIds = [`card-${item.id}`];
   ctx.skeletons.push({
@@ -26,6 +29,8 @@ export default function diamond(item: BoardItem, ctx: SceneContext) {
     ...outline(item),
   });
   // Excalidraw reads x as the middle of center-aligned text.
-  ctx.skeletons.push(...textElements(item, text.blocks, x + w / 2, y + (h - text.height) / 2, true, groupIds));
+  const top = y + (h - contentH) / 2;
+  if (item.icon) ctx.skeletons.push(...iconElements(item, item.icon, x + (w - ICON) / 2, top, groupIds));
+  ctx.skeletons.push(...textElements(item, text.blocks, x + w / 2, top + head, true, groupIds));
   // Stay inside the outline, which does not reach the corners.
 }
