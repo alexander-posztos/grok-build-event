@@ -102,7 +102,8 @@ def build(runner, session_id):
 
         kind is rectangle, ellipse, or diamond (a shape holding the title and
         body), text or bullet_list (written on the board without a box), note
-        (a sticky note), line, frame, or sketch.
+        (a sticky note), option (one choice of an open decision, drawn with a
+        sketched symbol picked from its name), line, frame, or sketch.
         Generic shape titles like "Circle 1" stay in the list. Put such a name
         in body as well only if the user explicitly wants it on the shape.
 

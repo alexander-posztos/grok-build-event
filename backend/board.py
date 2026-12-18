@@ -4,10 +4,11 @@ The operations themselves live one per module in backend/tools."""
 
 import json
 import math
+import re
 import time
 
 VALID_STATUSES = {"assumed", "open", "settled", "struck", "flagged"}
-VALID_KINDS = {"rectangle", "ellipse", "diamond", "text", "bullet_list", "note", "line", "frame", "sketch"}
+VALID_KINDS = {"rectangle", "ellipse", "diamond", "text", "bullet_list", "note", "line", "frame", "sketch", "option"}
 # A frame is drawn around the items it spans, a line runs between two of them.
 SPAN_KINDS = {"line", "frame"}
 # Where a new item goes relative to one existing item. "between" takes two.
@@ -178,3 +179,40 @@ class BoardService:
         if item["id"] in placement["ids"]:
             raise BoardError("An item cannot be placed relative to itself")
         return self.store.update_item(session_id, item["id"], placement={**placement, "at": time.time()})
+
+    def delete_items(self, session_id, refs):
+        """Deletes items with their arrows and the lines that ran to them, and freehand strokes
+        named by id (s1, s2, ...). Frames drop the deleted items and go away with their last one.
+        Unknown ids leave the board untouched. Shared by delete_items and settle_decision."""
+        strokes = {s["id"]: s["target_id"] for s in self.store.list_strokes(session_id)}
+        doomed, marks = set(), set()
+        for ref in refs:
+            ref = (ref or "").strip()
+            if re.fullmatch(r"s[0-9]+", ref):
+                if ref not in strokes:
+                    raise BoardError(f"Unknown stroke {ref!r}. Nothing was changed. Check inspect_board for current ids.")
+                marks.add(ref)
+            else:
+                doomed.add(self.resolve_item(session_id, ref)["id"])
+        deleted = set(doomed)
+        shrunk = {}
+        items = self.store.list_items(session_id)
+        for item in items:
+            if item["id"] in deleted or not doomed.intersection(item["spans"]):
+                continue
+            left = [i for i in item["spans"] if i not in doomed]
+            if item["kind"] == "line" or not left:
+                deleted.add(item["id"])
+            else:
+                shrunk[item["id"]] = left
+        for frame_id, spans in shrunk.items():
+            self.store.update_item(session_id, frame_id, spans=spans)
+        ordered = [it["id"] for it in items if it["id"] in deleted]
+        removed_edges = self.store.delete_items(session_id, ordered, marks)
+        # SQLite also removes strokes anchored to deleted items. Report each once.
+        ordered.extend(stroke_id for stroke_id, target in strokes.items() if stroke_id in marks or target in deleted)
+        selected = self.store.get_session(session_id)["selected_ids"]
+        removed = set(ordered)
+        if removed.intersection(selected):
+            self.store.set_selection(session_id, [i for i in selected if i not in removed])
+        return {"deleted_ids": ordered, "removed_edges": removed_edges}

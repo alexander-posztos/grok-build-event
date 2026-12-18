@@ -23,6 +23,10 @@ load_dotenv(ROOT_DIR / ".secrets" / ".env.local")
 load_dotenv(ROOT_DIR / ".env.local")
 
 
+# Pen gestures the canvas recognizes on an item: circling picks it, striking through rejects it.
+GESTURES = {"circle", "strike"}
+
+
 class CreateSessionRequest(BaseModel):
     title: str = "Whiteboard session"
     connect_voice: bool = True
@@ -298,6 +302,35 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
             "logs": store.list_logs(session_id),
         }
 
+    # A pen gesture the user finished on the canvas, detected in the browser. It is logged for
+    # the debug panel and, during a call, makes Percept-1 react without waiting for speech.
+    async def handle_gesture(session_id, gesture, item_id):
+        if gesture not in GESTURES:
+            return
+        try:
+            item = board_service.resolve_item(session_id, item_id)
+        except BoardError:
+            return
+        host = live_hosts.get(session_id)
+        reacted = bool(host) and await host.react_to_gesture(gesture, item)
+        verb = "Circled" if gesture == "circle" else "Struck through"
+        store.log_tool(
+            session_id,
+            "gesture",
+            {"gesture": gesture, "item_id": item["id"], "agent_reacts": reacted},
+            f"{verb} {item['id']}: {item['title']}",
+            0.0,
+        )
+        await hub.broadcast(
+            session_id,
+            {
+                "type": "board_sync",
+                "trigger": "gesture",
+                "board": store.get_board(session_id),
+                "logs": store.list_logs(session_id),
+            },
+        )
+
     @app.websocket("/ws/{session_id}")
     async def websocket_endpoint(ws: WebSocket, session_id: str):
         board = store.get_board(session_id)
@@ -318,6 +351,8 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
                 msg = await ws.receive_json()
                 if msg.get("type") == "selection_changed":
                     store.set_selection(session_id, msg.get("selected_ids", []), msg.get("selected_edges", []))
+                elif msg.get("type") == "gesture":
+                    await handle_gesture(session_id, msg.get("gesture"), msg.get("item_id"))
         except WebSocketDisconnect:
             pass
         finally:

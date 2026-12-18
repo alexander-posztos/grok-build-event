@@ -3,7 +3,7 @@ import type { Relation } from "./placement";
 export type ItemStatus = "assumed" | "open" | "settled" | "struck" | "flagged";
 // "card" is the old name for "rectangle" and still appears on stored boards.
 export type ItemKind =
-  | "rectangle" | "ellipse" | "diamond" | "text" | "bullet_list" | "note" | "line" | "frame" | "sketch" | "card";
+  | "rectangle" | "ellipse" | "diamond" | "text" | "bullet_list" | "note" | "line" | "frame" | "sketch" | "option" | "card";
 
 // Validated by the backend; coordinates are local to the sketch, origin 0,0.
 export type SketchShape =

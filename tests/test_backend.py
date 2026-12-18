@@ -427,6 +427,7 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
         "draw_freehand",
         "inspect_board",
         "export_decision_markdown",
+        "settle_decision",
     }
 
 
@@ -905,3 +906,92 @@ def test_update_item_changes_kind_and_shapes(tmp_path):
         assert call("update_item", **bad)["error"], bad
     logs = app.state.store.list_logs(sid)
     assert [log["is_error"] for log in logs[:5]] == [True] * 5
+
+
+def test_settle_decision_collapses_options_into_one_decisions_card(tmp_path):
+    from backend.tools import draw_freehand, settle_decision
+
+    client, app = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+    board = app.state.board
+    keep = add_item.operate(board, sid, title="Launch plan")["item"]["id"]
+    question = add_item.operate(board, sid, title="Database?", kind="diamond", status="open")["item"]["id"]
+    options = [add_item.operate(board, sid, title=t, kind="option", status="open")["item"]["id"] for t in ("PostgreSQL", "SQLite")]
+    # A frame that happens to be named Decisions is not the Decisions card.
+    add_item.operate(board, sid, title="Decisions", kind="frame", spans=options)
+    draw_freehand.operate(board, sid, gesture="circle", target_id="SQLite")
+
+    # A bad call changes nothing.
+    for decision, remove in (("Database: SQLite, because it ships as one file", []), ("Database: SQLite", ["n99"])):
+        res = client.post(f"/api/sessions/{sid}/tools/settle_decision", json={"args": {"decision": decision, "remove_ids": remove}})
+        assert res.status_code == 400
+    assert len(client.get(f"/api/sessions/{sid}").json()["board"]["items"]) == 5
+
+    res = client.post(
+        f"/api/sessions/{sid}/tools/settle_decision",
+        json={"args": {"decision": " Database:\n SQLite ", "remove_ids": [question, *options]}},
+    )
+    assert res.status_code == 200
+    state = res.json()["board"]
+    card = res.json()["result"]["decisions"]
+    assert [it["id"] for it in state["items"]] == [keep, card["id"]]
+    assert res.json()["result"]["deleted_ids"] == [question, *options, "n5", "s1"]
+    assert (card["title"], card["kind"], card["status"], card["body"]) == ("Decisions", "rectangle", "settled", "• Database: SQLite")
+    assert state["strokes"] == []
+
+    # Later decisions append to the same card, once each.
+    settle_decision.operate(board, sid, "Hosting: Fly.io")
+    settle_decision.operate(board, sid, "Hosting: Fly.io")
+    items = client.get(f"/api/sessions/{sid}").json()["board"]["items"]
+    assert [it["body"] for it in items if it["title"] == "Decisions"] == ["• Database: SQLite\n• Hosting: Fly.io"]
+    assert "Decisions card" in str(
+        client.post(f"/api/sessions/{sid}/tools/settle_decision", json={"args": {"decision": "X: Y", "remove_ids": ["Decisions"]}}).json()
+    )
+
+
+def test_canvas_gesture_makes_percept_react_without_speech(tmp_path):
+    from backend.agent import LiveSessionHost
+
+    class FakePercept:
+        def __init__(self):
+            self.replies = []
+
+        async def update_instructions(self, text):
+            pass
+
+        async def interrupt(self):
+            pass
+
+        async def generate_reply(self, instructions=None):
+            self.replies.append(instructions)
+
+    client, app = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+    board = app.state.board
+    add_item.operate(board, sid, title="Database?", kind="diamond", status="open")
+    add_item.operate(board, sid, title="PostgreSQL", kind="option", status="struck")
+    sqlite = add_item.operate(board, sid, title="SQLite", kind="option", status="open")["item"]["id"]
+    host = LiveSessionHost(sid, "room", [], board)
+    percept = host.percept = FakePercept()
+    app.state.live_hosts[sid] = host
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "gesture", "gesture": "circle", "item_id": sqlite})
+        sync = ws.receive_json()
+        assert sync["trigger"] == "gesture"
+        assert (sync["logs"][0]["tool_name"], sync["logs"][0]["result_summary"]) == ("gesture", f"Circled {sqlite}: SQLite")
+        [reply] = percept.replies
+        assert 'circled "SQLite"' in reply and "settle_decision" in reply
+        assert f"- {sqlite} option, open: SQLite" in reply and "- n1 diamond, open: Database?" in reply
+        assert "- n2 option, struck: PostgreSQL" in reply
+
+        # Unknown gestures and items are ignored, and a paused agent stays silent.
+        ws.send_json({"type": "gesture", "gesture": "wave", "item_id": sqlite})
+        ws.send_json({"type": "gesture", "gesture": "strike", "item_id": "n99"})
+        host.paused = True
+        ws.send_json({"type": "gesture", "gesture": "strike", "item_id": "PostgreSQL"})
+        sync = ws.receive_json()
+        assert sync["logs"][0]["result_summary"] == "Struck through n2: PostgreSQL"
+        assert sync["logs"][0]["args"]["agent_reacts"] is False
+        assert len(percept.replies) == 1

@@ -3,6 +3,7 @@ import { buildSceneElements } from "./excalidrawBridge";
 import { CAMERA_FIT, cameraTargets } from "./autoZoom";
 import { mergeTools, type DebugEvent } from "./logEvents";
 import type { EdgeRef } from "./excalidrawBridge";
+import type { Gesture } from "./gestures";
 import type { BoardState, ToolLogEntry } from "./types";
 
 type Callbacks = {
@@ -119,5 +120,12 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
     }
   }, []);
 
-  return { sessionId, board, setBoard, ensureSession, sendSelection };
+  // Tells the backend about a pen gesture the user finished on an item, so the agent reacts.
+  const sendGesture = useCallback((gesture: Gesture) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "gesture", gesture: gesture.gesture, item_id: gesture.itemId }));
+    }
+  }, []);
+
+  return { sessionId, board, setBoard, ensureSession, sendSelection, sendGesture };
 }

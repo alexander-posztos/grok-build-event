@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import { extractSelection } from "./excalidrawBridge";
+import { watchGestures } from "./gestures";
 import { LiveKitCall, screenShareFailureMessage } from "./livekitCall";
 import type { ScreenShareSurface } from "./livekitCall";
 import { ControlRail } from "./ControlRail";
@@ -51,13 +52,15 @@ export default function App() {
     setEvents(previous => mergeTools(previous, logs));
   }, []);
 
-  const { sessionId, board, setBoard, ensureSession, sendSelection } = useBoardSync(excalidrawAPI, canvasReady, {
+  const { sessionId, board, setBoard, ensureSession, sendSelection, sendGesture } = useBoardSync(excalidrawAPI, canvasReady, {
     record,
     receiveLogs,
     setEvents,
     setNotice,
     setErrorMsg,
   });
+
+  const onGestureChange = useMemo(() => watchGestures(sendGesture), [sendGesture]);
 
   useEffect(() => {
     return () => {
@@ -211,6 +214,8 @@ export default function App() {
       // Excalidraw emits its first change after loading its initial scene.
       if (!canvasReady) setCanvasReady(true);
 
+      onGestureChange(excalidrawAPI, elements, appState);
+
       const selection = extractSelection(elements, appState.selectedElementIds || {});
       const key = JSON.stringify(selection);
       if (key !== lastSelectionKey.current) {
@@ -219,7 +224,7 @@ export default function App() {
         sendSelection(selection.ids, selection.edges);
       }
     },
-    [canvasReady, drawer, sendSelection],
+    [canvasReady, drawer, sendSelection, onGestureChange, excalidrawAPI],
   );
 
   const sendCrossOut = async (itemId: string) => {

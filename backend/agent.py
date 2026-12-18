@@ -30,7 +30,9 @@ alternative. Never promise a future change or claim an unchanged result was a fi
 Crossing out keeps an item visible. Never use it to erase, clear, or replace drawings.
 Never add a duplicate or a 'fixed' copy as a workaround for an edit.
 Keep sketches unlabeled unless the user requests text or names things in a diagram.
-For cylinders, use kind="sketch" with type="cylinder". A box with a shape name inside is not a drawing of it."""
+For cylinders, use kind="sketch" with type="cylinder". A box with a shape name inside is not a drawing of it.
+Lay out the choices of an open decision as kind="option" items next to its question. Each one gets a sketched symbol from its name.
+When the user settles a decision, by circling an option or saying so, call settle_decision. It keeps one short line on the single Decisions card and clears the question and its options away."""
 
 
 def mint_livekit_token(room_name, identity, name=None):
@@ -118,6 +120,27 @@ def board_snapshot(board):
     return "\n".join(lines) or "(empty)"
 
 
+GESTURE_INSTRUCTIONS = {
+    "circle": """The user just circled "{title}" ({id}) on the board without speaking. Take it as their pick.
+If it is an option of an open decision, call settle_decision now with a line like "Topic: {title}" and remove_ids holding that decision's question and all of its options, then confirm the pick in one short sentence.
+Otherwise say in one short sentence what you take the circle to mean.""",
+    "strike": """The user just struck through "{title}" ({id}) on the board without speaking. Take it as rejecting it.
+Call strike_item on it with intent "reject", then react in one short sentence. If one option of its decision is left, ask whether to settle on it.""",
+}
+
+
+# The turn Percept-1 takes on a canvas gesture: what was marked, and the board with real ids to act on.
+# Struck options stay listed, so settling a decision can clear them too.
+def gesture_prompt(gesture, item, board):
+    lines = [
+        f"- {it['id']} {it['kind']}, {it['status']}: {it['title']}"
+        for it in board["items"]
+        if it["kind"] not in SPAN_KINDS
+    ]
+    listing = "\n".join(lines) or "(empty)"
+    return GESTURE_INSTRUCTIONS[gesture].format(title=item["title"], id=item["id"]) + f"\n\nCurrent board:\n{listing}"
+
+
 class LiveSessionHost:
     """Manages an in-process LiveKit room + Mazed PerceptSession for a session."""
 
@@ -179,6 +202,15 @@ class LiveSessionHost:
                 self._schedule_results()
             else:
                 await self.percept.generate_reply(instructions=resume)
+
+    # A finished pen gesture on the canvas. Percept-1 only reacts to speech on its own, so the
+    # gesture starts a turn directly. Stays silent while Mute All is on.
+    async def react_to_gesture(self, gesture, item):
+        if self.paused or not self.percept:
+            return False
+        board = inspect_board.operate(self.board, self.session_id)
+        await self.percept.generate_reply(instructions=gesture_prompt(gesture, item, board))
+        return True
 
     def _on_active_speakers(self, speakers):
         self.speaking = bool(speakers)

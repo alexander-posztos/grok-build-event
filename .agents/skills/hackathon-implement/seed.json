@@ -16,5 +16,8 @@
   ["connect_items", {"from_id": "Customer", "to_id": "Parking lot", "label": "asks for", "is_dependency": false}],
   ["add_item", {"title": "Dropped idea", "body": "Anonymous ballots"}],
   ["add_item", {"title": "Print ballots", "depends_on": ["Dropped idea"]}],
-  ["strike_item", {"item_id": "Dropped idea", "reason": "Out of scope"}]
+  ["strike_item", {"item_id": "Dropped idea", "reason": "Out of scope"}],
+  ["add_item", {"title": "Database?", "kind": "diamond", "status": "open"}],
+  ["add_item", {"title": "PostgreSQL", "kind": "option", "status": "open", "near_id": "Database?", "relation": "right_of"}],
+  ["add_item", {"title": "SQLite", "kind": "option", "status": "open", "near_id": "PostgreSQL", "relation": "below"}]
 ]
