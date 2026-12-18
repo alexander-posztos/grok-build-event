@@ -40,3 +40,11 @@ test("selected categories combine and errors only narrows them without hiding fa
   assert.deepEqual(filterEvents(events, [], true), events.slice(2));
   assert.deepEqual(filterEvents(events, [], false), events);
 });
+
+test("redacts CLI flags, environment assignments, and credentials separated by whitespace", () => {
+  for (const value of [
+    "MAZED_API_KEY private", "--api-key private", "my token private", {access_key: "private"},
+    "password private", { clientSecret: "private" }, "api key private", "Authorization Basic private",
+  ]) assert.doesNotMatch(displayDetail(value), /private/);
+  assert.equal(displayDetail("Voice credentials missing in backend."), "Voice credentials missing in backend.");
+});
