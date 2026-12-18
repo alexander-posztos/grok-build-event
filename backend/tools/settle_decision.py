@@ -62,14 +62,9 @@ def summarize(result):
 def build(runner, session_id):
     @function_tool
     async def settle_decision(decision: str, remove_ids: list[str] | None = None) -> dict:
-        """Record a settled decision and clear it from the board.
+        """Record a settled decision on the Decisions card and remove the question and options.
 
-        Call it when the user picks an option, by circling it or by saying so.
-        decision is one short line of at most 30 characters, "Topic: choice",
-        like "Database: SQLite". It is appended to the single Decisions card,
-        which is created the first time. remove_ids holds the real ids of the
-        decision's question and all of its options, chosen one included, which
-        are removed from the board together with the strokes drawn on them.
+        decision: one line <= 30 chars ("Topic: choice"). remove_ids: real ids of the question and all options.
         """
         args = {"decision": decision, "remove_ids": remove_ids or []}
         return await runner.run(

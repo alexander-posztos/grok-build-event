@@ -107,54 +107,22 @@ def build(runner, session_id):
         icon: str = "",
         mermaid: str = "",
     ) -> dict:
-        """Add one item to the whiteboard. Every shape is its own item: "two
-        circles" is two calls with kind="ellipse", never one item describing both.
-        Keep the title to one to four words and let the shape and icon carry it.
+        """Add one item (one call per shape). Keep titles to 1-4 words.
 
-        icon draws a built-in symbol on a rectangle, ellipse, diamond, note,
-        or option: database, server, user, cloud, browser, mobile, check,
-        warning, lock, api, queue, clock, gear, or doc. Give every block a
-        fitting icon, such as database for storage, server for a backend,
-        check for tests, user for a person or role.
-
-        kind is rectangle, ellipse, or diamond (a shape holding the title and
-        body), text or bullet_list (written on the board without a box), note
-        (a sticky note), option (one choice of an open decision, drawn with a
-        sketched symbol picked from its name), line, frame, diagram, or sketch.
-        Generic shape titles like "Circle 1" stay in the list. Put such a name
-        in body as well only if the user explicitly wants it on the shape.
-
-        Use status="assumed" for low-stakes AI defaults, status="open" for
-        decisions needing the user, or status="settled" for confirmed choices.
-
-        To position the item, pass between=[id_a, id_b] to put it between two
-        items, or near_id with relation left_of, right_of, above, or below.
-        Neighbors move aside to make room.
-
-        For kind="bullet_list", put one entry per line in body.
-        For kind="frame", add the items first, then pass their ids in spans.
-        The title is the frame's name. For kind="line", spans holds the two
-        item ids the line runs between, or stays empty for a free divider.
-        Use connect_items instead when one item depends on the other.
-        Use kind="diagram" for anything with nodes and edges or a sequence
-        the user wants to see as one picture: a flow, a sequence, a state
-        machine, classes, tables and their relations, a schedule, a 2x2
-        matrix, or a timeline. mermaid is required and holds its Mermaid
-        source, starting with flowchart, sequenceDiagram, classDiagram,
-        erDiagram, stateDiagram-v2, gantt, quadrantChart, or timeline. The
-        board lays it out, so never give coordinates. Its title is never drawn.
-        Use kind="sketch" only for pictures, such as a cylinder, a stick figure
-        or a rough map.
-        For kind="sketch", shapes_json is required (never describe a drawing
-        in text): a JSON array of real editable Excalidraw shapes:
+        kind: rectangle, ellipse, diamond, text, bullet_list (one entry per line in body),
+        note, option, line (spans=[id_a,id_b] or empty divider), frame (spans=[ids]),
+        diagram (mermaid required), or sketch (shapes_json required).
+        icon (on rectangle/ellipse/diamond/note/option): database, server, user, cloud,
+        browser, mobile, check, warning, lock, api, queue, clock, gear, doc.
+        status: assumed, open, or settled.
+        Place with near_id + relation (left_of/right_of/above/below) or between=[id_a,id_b].
+        For kind="diagram", pass Mermaid source in mermaid (flowchart, sequenceDiagram,
+        classDiagram, erDiagram, stateDiagram-v2, gantt, quadrantChart, timeline); title is hidden.
+        For kind="sketch" (pictures only), pass shapes_json: JSON list of
         {"type":"rectangle"|"ellipse"|"diamond"|"cylinder","x":0,"y":0,"width":120,"height":80,"label":"optional"},
-        {"type":"arrow"|"line","x1":0,"y1":0,"x2":100,"y2":0,"label":"optional"},
-        {"type":"text","x":0,"y":0,"text":"..."}. Coordinates are local to
-        the sketch and start at 0,0. A sketch shows only its shapes' labels
-        and text shapes. Its title and body are never drawn.
-        Use label for meaningful names, omit generic shape names and numbers.
-        Set show_label=true if the user explicitly requests a generic label.
-        Set allow_duplicate only when the user explicitly wants another identical sketch.
+        {"type":"arrow"|"line","x1":0,"y1":0,"x2":100,"y2":0,"label":"optional"}, or
+        {"type":"text","x":0,"y":0,"text":"..."}. Local 0,0 coords. Its title and body are never drawn.
+        Set show_label=true for explicit generic labels, allow_duplicate=true only for explicit copies.
         """
         args = {
             "title": title,

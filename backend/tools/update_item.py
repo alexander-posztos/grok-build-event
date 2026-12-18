@@ -105,17 +105,11 @@ def build(runner, session_id):
         shapes_json: str = "",
         mermaid: str = "",
     ) -> dict:
-        """Update an existing whiteboard item's text, status, kind, or drawing in
-        place. Renaming a sketch only changes its list entry, never its geometry.
+        """Update an item's text, status, kind, shapes_json, mermaid, or spans in place.
 
-        item_id must be a real id (n1, n2, ...) returned by an earlier add_item
-        or inspect_board result in this conversation.
-        kind switches the shape between rectangle, ellipse, diamond, text,
-        bullet_list, note, sketch, and diagram. shapes_json replaces a sketch's shapes,
-        in the same format as add_item, and is required to turn an item into a sketch.
-        mermaid replaces a diagram's Mermaid source and redraws it in place,
-        and is required to turn an item into a diagram.
-        For a frame or line, spans replaces the full list of item ids it spans.
+        item_id must be a real id returned by an earlier add_item or inspect_board result in this conversation.
+        kind switches between rectangle, ellipse, diamond, text, bullet_list, note, sketch (needs shapes_json), or diagram (needs mermaid).
+        For a frame or line, spans replaces its full id list.
         """
         args = {
             "item_id": item_id,

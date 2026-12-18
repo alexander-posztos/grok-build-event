@@ -92,17 +92,10 @@ def summarize(result):
 def build(runner, session_id):
     @function_tool
     async def add_decision(question: str, options: list[str], near_id: str = "", relation: str = "") -> dict:
-        """Draw an open decision: a diamond holding the question with one arrow to each option.
+        """Draw or repair an open decision: a question diamond with one arrow to each option.
 
-        question is the decision's short title, like "Bot Strategy?". options
-        holds two or more choices, each a one to four word title. Either may
-        instead be an existing item's id, which is reused as it is, so call
-        this with a decision's existing question and options to redraw its
-        arrows the right way round. Arrows between the options are removed,
-        because options are alternatives, never steps of one another. Never
-        connect options with connect_items. near_id with relation left_of,
-        right_of, above, or below places a new question. The result holds the
-        real ids of the question and every option.
+        question and options (2+ short titles) accept new titles or existing item ids.
+        Removes wrong option-to-option arrows. Optional near_id + relation (left_of/right_of/above/below) places a new question.
         """
         args = {"question": question, "options": options, "near_id": near_id, "relation": relation}
         return await runner.run(

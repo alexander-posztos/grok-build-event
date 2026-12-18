@@ -105,15 +105,10 @@ def build(runner, session_id):
         icon: str = "",
         mermaid: str = "",
     ) -> dict:
-        """Replace an item with a fresh one in one call. Use it whenever the
-        user wants something changed, fixed, or redrawn as something else,
-        instead of moving it or patching it field by field.
+        """Replace an item in place, keeping its id, spot, and arrows (unless keep_connections=False).
 
-        The new item takes the old one's place and id. Fields work as in
-        add_item, and anything left out starts fresh. Pass near_id with
-        relation, or between, to also put it somewhere else. Arrows to and
-        from it stay unless keep_connections is false. Lines and frames
-        cannot be replaced; delete and add those.
+        Fields match add_item; omitted fields reset to defaults. Optional near_id + relation or between repositions it.
+        Cannot replace lines or frames.
         """
         args = {
             "item_id": item_id,

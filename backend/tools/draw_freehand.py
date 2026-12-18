@@ -84,18 +84,11 @@ def build(runner, session_id):
         color: str = "",
         label: str = "",
     ) -> dict:
-        """Draw a hand-drawn stroke on the whiteboard. Use this often while talking
-        whenever you refer to an existing item, highlight a risk or bottleneck, or
-        emphasize a key choice so the board feels alive and hand-annotated.
+        """Draw a hand-drawn mark to highlight or annotate items while talking.
 
-        To mark an item, set gesture to circle, underline, or pointer_arrow
-        and target_id to its real id (n1, n2, ...) returned by an earlier
-        add_item or inspect_board result in this conversation. The stroke is placed
-        around the item for you. To sketch freely, leave gesture empty and
-        pass points as [[x, y], ...] along the stroke: canvas coordinates,
-        or offsets from the top-left corner of target_id when it is set.
-        color is red, orange, green, blue, purple, black, or a hex color.
-        label is an optional callout of a few words written next to the stroke.
+        Set gesture (circle, underline, pointer_arrow) and target_id (real id returned by an earlier add_item or inspect_board result in this conversation),
+        or omit gesture and pass points=[[x,y],...].
+        color: red, orange, green, blue, purple, black, or hex. label: short callout.
         """
         args = {
             "gesture": gesture,

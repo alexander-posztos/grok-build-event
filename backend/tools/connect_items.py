@@ -57,15 +57,10 @@ def build(runner, session_id):
         label: str = "",
         is_dependency: bool = True,
     ) -> dict:
-        """Connect two whiteboard items with an arrow. Set is_dependency=True when to_id depends on from_id.
+        """Connect two shapes/text with an arrow (or relabel an existing arrow).
 
-        from_id and to_id must be real item ids (n1, n2, ...) returned by an
-        earlier add_item or inspect_board result in this conversation, never
-        invented ids or titles. Arrows connect
-        shapes or text, never lines or frames. Arrows are named by these two
-        ids. To relabel an existing arrow, call this again with the same
-        from_id and to_id and the new label. To remove an arrow, use
-        disconnect_items.
+        from_id and to_id must be real ids returned by an earlier add_item or inspect_board result in this conversation.
+        Never connect lines or frames. Use disconnect_items to remove an arrow.
         """
         args = {
             "from_id": from_id,

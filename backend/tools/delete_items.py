@@ -56,16 +56,10 @@ def summarize(result):
 def build(runner, session_id):
     @function_tool
     async def delete_items(item_ids: list[str] | str) -> dict:
-        """Remove board items and freehand strokes, separately or together.
+        """Remove items and/or freehand strokes (pass "all" to clear the board).
 
-        Use it when the user wants something gone or rejected. To change or
-        redraw an item, use replace_item instead.
-        Pass item ids (n1, n2, ...) and/or stroke ids (s1, s2, ...) returned by an
-        earlier add_item or inspect_board result in this conversation,
-        as a list or a comma-separated string, or "all" to clear the whole board.
-        Ids that are no longer on the board are skipped and listed in missing_ids.
-        To erase only a mark, pass its stroke id. Removing an item also removes
-        its attached strokes and arrows.
+        item_ids: list or comma-separated real ids (n1, s1, ...) returned by an earlier add_item or inspect_board result in this conversation.
+        Stale ids are skipped in missing_ids. Removing an item cascades its arrows and strokes.
         """
         args = {"item_ids": item_ids}
         return await runner.run(

@@ -45,13 +45,9 @@ def summarize(result):
 def build(runner, session_id):
     @function_tool
     async def zoom_board(action: str, item_ids: list[str] | None = None, step: float = DEFAULT_STEP) -> dict:
-        """Move the user's view of the board. Only when the user asks to zoom or to see something.
+        """Move the camera when asked to zoom or view something (board unchanged).
 
-        action is "in" or "out" to zoom around the middle of the screen by step
-        (default 1.35), "fit" to show the whole board, or "focus" to zoom onto
-        the items in item_ids, like the database when the user says "zoom in on
-        the database". Ids are real ids from add_item or inspect_board. The board
-        itself does not change.
+        action: "in", "out" (by step, default 1.35), "fit" (whole board), or "focus" (on item_ids).
         """
         args = {"action": action, "item_ids": item_ids or [], "step": step}
         return await runner.run(
