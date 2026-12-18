@@ -78,6 +78,15 @@ class Store:
                     created_at REAL NOT NULL,
                     FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
                 );
+                CREATE TABLE IF NOT EXISTS local_jobs (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                    question TEXT NOT NULL,
+                    project TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    result TEXT
+                );
                 """
             )
             # Databases created before the shapes or spans columns existed get them added here.
@@ -116,6 +125,35 @@ class Store:
                     ON board_strokes (session_id, target_id);
                 """
             )
+
+    def enqueue_job(self, session_id, question, project, model):
+        job = dict(id=uuid.uuid4().hex, session_id=session_id, question=question,
+                   project=project, model=model, created_at=time.time())
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT INTO local_jobs (id, session_id, question, project, model, created_at)
+                   VALUES (:id, :session_id, :question, :project, :model, :created_at)""", job
+            )
+        return job
+
+    def pending_jobs(self):
+        with self._connect() as conn:
+            return [dict(row) for row in conn.execute(
+                "SELECT * FROM local_jobs WHERE result IS NULL ORDER BY created_at"
+            )]
+
+    def finish_job(self, job_id, result):
+        with self._connect() as conn:
+            conn.execute("UPDATE local_jobs SET result = ? WHERE id = ?", (json.dumps(result), job_id))
+
+    def job_result(self, session_id, job_id):
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT result FROM local_jobs WHERE session_id = ? AND id = ?", (session_id, job_id)
+            ).fetchone()
+        if not row:
+            return None
+        return json.loads(row["result"]) if row["result"] else {"job_id": job_id, "status": "pending"}
 
     def create_session(self, title="Untitled session", room_name=None):
         session_id = uuid.uuid4().hex[:10]

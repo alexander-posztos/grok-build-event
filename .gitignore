@@ -9,6 +9,8 @@ scratchpad/
 .env.*
 !.env.example
 .secrets/
+auth.json
+auth.json.lock
 *.db
 *.sqlite*
 *.eml

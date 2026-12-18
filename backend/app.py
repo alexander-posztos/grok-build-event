@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel
 from backend.agent import AuditedToolRunner, LiveSessionHost, mint_livekit_token
 from backend.board import BoardError, BoardService
 from backend.db import DEFAULT_DB_PATH, Store
+from backend.local_agent import LocalAgent
 from backend.tools import TOOLS
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -111,20 +113,40 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
             {
                 "type": "board_sync",
                 "trigger": entry["tool_name"],
-                "affected_ids": affected_item_ids(before, board) + affected_stroke_ids(before, board),
+                "affected_ids": (
+                    [] if before is None else affected_item_ids(before, board) + affected_stroke_ids(before, board)
+                ),
                 "board": board,
                 "logs": logs,
             },
         )
 
-    runner = AuditedToolRunner(store, board_service, on_board_changed=on_board_changed)
+    async def on_project_result(job, result):
+        sid = job["session_id"]
+        entry = store.log_tool(
+            sid, "local_agent_result", {"job_id": job["id"], "question": job["question"]},
+            result.get("answer") or result["error"], (time.time() - job["created_at"]) * 1000,
+            is_error=result["status"] == "error",
+        )
+        host = live_hosts.get(sid)
+        if host:
+            host.project_result(job["question"], result)
+        await on_board_changed(sid, entry, result, None)
+
+    local_agent = LocalAgent(store, on_project_result)
+    runner = AuditedToolRunner(store, board_service, local_agent, on_board_changed=on_board_changed)
 
     @asynccontextmanager
     async def lifespan(_app):
-        yield
-        for host in list(live_hosts.values()):
-            await host.stop()
-        live_hosts.clear()
+        await local_agent.sync_login()
+        local_agent.resume()
+        try:
+            yield
+        finally:
+            await local_agent.close()
+            for host in list(live_hosts.values()):
+                await host.stop()
+            live_hosts.clear()
 
     app = FastAPI(title="Whiteboard Thinking Partner", lifespan=lifespan)
     app.add_middleware(
@@ -141,10 +163,12 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
 
     @app.get("/api/health")
     async def health():
+        await local_agent.sync_login()
         return {
             "ok": True,
             "has_livekit": bool(os.getenv("LIVEKIT_URL") and os.getenv("LIVEKIT_API_KEY") and os.getenv("LIVEKIT_API_SECRET")),
             "has_mazed": bool(os.getenv("MAZED_API_KEY")),
+            "local_agent_model": local_agent.model_name,
         }
 
     async def start_voice_for_session(session_id, room_name):
@@ -256,7 +280,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
         if not store.get_session(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
         tool = TOOLS.get(tool_name)
-        if not tool:
+        if not hasattr(tool, "operate"):
             raise HTTPException(status_code=400, detail=f"Unknown tool: {tool_name}")
         try:
             result = await runner.run(session_id, tool_name, req.args, lambda: tool.operate(board_service, session_id, **req.args))

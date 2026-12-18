@@ -333,6 +333,7 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
     schemas = tool_schemas(tools)
     names = {s["name"] for s in schemas}
     assert names == {
+        "ask_local_agent",
         "add_item",
         "update_item",
         "connect_items",
