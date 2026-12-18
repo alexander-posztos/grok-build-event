@@ -408,6 +408,7 @@ export default function App() {
               loadScene: false,
               export: false,
             },
+            tools: { image: false },
           }}
         />
       </div>
