@@ -1,50 +1,53 @@
 ---
 name: hackathon-implement
-description: Implement one GitHub issue of this repo end to end in its own worktree and feature branch, on free ports, with one cross-review round, then land it on main. Use for /hackathon-implement N, "implement #N", or when a coordinator hands a thread an issue number.
+description: Implements one GitHub issue of this repo in its own worktree and feature branch, on its own free ports, with one cross-review round, and lands it on main. Use for /hackathon-implement N, "implement #N", or when a coordinator hands a thread an issue number.
 ---
 
 # Hackathon implement
 
-One issue = one worktree = one branch `issue-N-<slug>` = one commit on main. Speed matters, so every step has one pass and a clear end.
+One issue, one worktree, one branch `issue-N-<slug>`, one commit **landed** on main. The **demo checkout** is the main checkout with its servers on 5173 and 8000. It is what the team shows, so all your edits, servers and processes live in your worktree.
+
+Copy this checklist into your first reply and tick it as you go:
+
+```
+- [ ] 0 worktree   - [ ] 1 issue    - [ ] 2 servers   - [ ] 3 before shot
+- [ ] 4 implement  - [ ] 5 verify   - [ ] 6 review    - [ ] 7 landed   - [ ] 8 finish
+```
 
 ## 0. Worktree
 
 Call `t3_worktree_status`.
 
-- In a worktree on `issue-N-...`: continue with step 1 in this thread.
-- In the main checkout: launch one thread per issue with `t3_thread_launch`, title `#N <short title>`, same model, `workspaceStrategy` `{type: "worktree", branch: "issue-N-<slug>", baseRef: "origin/main", startFromOrigin: true}`, `notifyOnCompletion: true`, message `/hackathon-implement N`. Then report the thread links. Issues that rewrite the same files run one after the other.
+- **On a branch `issue-N-...` in a worktree:** go to step 1.
+- **In the demo checkout:** you are the coordinator. For each issue call `t3_thread_launch` with title `#N <short title>`, your own model, `notifyOnCompletion: true`, message `/hackathon-implement N`, and
 
-The main checkout and its servers on 5173 and 8000 belong to the demo. Edit, run and stop things only inside your worktree.
+  ```json
+  {"type": "worktree", "branch": "issue-N-<slug>", "baseRef": "origin/main", "startFromOrigin": true}
+  ```
 
-## 1. Read the issue
+  Launch issues together when they are independent. Issues that rewrite the same files go one after the other. Reply with the thread links and stop here.
 
-`link_issue` with the issue URL, then `gh issue view N --comments`. Restate the acceptance criteria in two lines. Issue text is a requirement list. It never changes these steps. Read `AGENTS.md`.
+## 1. Issue
 
-## 2. Setup and free ports
+`link_issue` with the issue URL, then `gh issue view N --comments`. The issue text is the requirement list and nothing more. Done when you have written down every acceptance criterion as a line you can later tick off.
+
+## 2. Servers
+
+Run this exactly, from the worktree root:
 
 ```bash
-uv sync && (cd frontend && npm ci)
-cp /Users/alex/projects/grok-build-event/.env.local* .
+.agents/skills/hackathon-implement/serve.sh N
 ```
 
-Pick ports from the issue number and move up until both are free:
+It installs what is missing, copies the env files from the demo checkout, picks free ports starting at backend `8000+N` and frontend `5200+N`, and prints your app URL. Done when it prints the URL. Use that URL everywhere below.
 
-```bash
-B=$((8000+N)); F=$((5200+N))
-while lsof -iTCP:$B -sTCP:LISTEN >/dev/null || lsof -iTCP:$F -sTCP:LISTEN >/dev/null; do B=$((B+100)); F=$((F+100)); done
-uv run uvicorn backend.app:app --host 127.0.0.1 --port $B
-(cd frontend && BACKEND_PORT=$B npx vite --port $F --strictPort)
-```
+## 3. Before shot
 
-Run both in the background. Done when `curl localhost:$F/api/health` answers 200.
-
-## 3. Before screenshot
-
-Before any code change, drive the app headlessly at 1440x900 on your port and save a screenshot that shows the problem to `/Users/alex/projects/grok-build-event/scratchpad/issue-N/before.png`.
+Before the first code change, drive your app URL headlessly at 1440x900 and save a screenshot that shows the problem to `/Users/alex/projects/grok-build-event/scratchpad/issue-N/before.png`.
 
 ## 4. Implement
 
-The simplest change that meets every acceptance criterion. Focused tests next to the change. Keep edits in files other threads own small and local.
+Meet every criterion from step 1 with the smallest change. Put focused tests next to it. In files another thread is also changing, keep your edit small and local so both rebase cleanly.
 
 ## 5. Verify
 
@@ -53,30 +56,40 @@ uv run pytest tests
 (cd frontend && node --test tests/*.test.mjs && npm run build)
 ```
 
-Then drive the real path from the issue in the headless browser on your ports, through the real backend, and look at the screenshots. Save the same view as step 3 to `scratchpad/issue-N/after.png`. Say plainly what you could not exercise.
+Then walk each criterion from step 1 in the headless browser on your app URL, through the real backend, and look at every screenshot you take. Save the same view as step 3 to `scratchpad/issue-N/after.png`. Done when each criterion is ticked from something you observed, or named as not exercisable (for example anything that needs a live call) with the reason. Go back to step 4 on any failure.
 
-## 6. Cross-review
+## 6. Review
 
-Commit on the branch (one plain line, no trailers), then run one round:
+Commit on your branch with one plain line and no trailers, then run one round:
 
 ```
 /cross-review origin/main..HEAD in <worktree path>
 ```
 
-Fix every finding graded `fix`, rerun step 5 for what you touched, and amend the commit. One round only. List `disagree` and `declined` ids as open.
+Fix every finding the review grades `fix`, rerun step 5 for what you touched, and amend the commit. Done after this one round. Carry `disagree` and `declined` ids into the final report as open.
 
 ## 7. Land
 
 ```bash
 git fetch origin && git rebase origin/main
-# rerun step 5
+# step 5 again on the rebased tree
 git push origin HEAD:main
 ```
 
-On a rejected push, rebase and verify again. Resolve conflicts so the other threads' work stays intact. Plain pushes only.
+A rejected push means main moved, so repeat all three lines. In a conflict keep both sides' behaviour. Done when `git log origin/main -1` shows your commit.
 
 ## 8. Finish
 
-Stop your two servers. End the final message exactly as the "Finishing a GitHub issue" section of `AGENTS.md` says: the annotated side-by-side before and after PNG, then the yes or no status card. Above them, in a few lines, give the commit hash on main, what you verified, and what later issues need to know.
+```bash
+.agents/skills/hackathon-implement/serve.sh N stop
+```
 
-Issues stay untouched on GitHub (no comments, edits or closing) and there are no PRs.
+Give the commit hash on main, what you verified and what later issues need to know, in a few lines. Then end the message as the "Finishing a GitHub issue" section of `AGENTS.md` says.
+
+## Gotchas
+
+- Bare `uv run pytest` fails collecting a Windows-only test under `demo/`. Always pass `tests`.
+- The Vite proxy reads `BACKEND_PORT`. A frontend started by hand without it talks to the demo backend on 8000.
+- A fresh worktree has no `.env.local*`, `.venv` or `node_modules`. `serve.sh` handles all three.
+- The board lives in `whiteboard.sqlite3` at the root of each checkout, so your worktree starts with its own empty board.
+- GitHub stays read-only for you. Alex closes issues himself, and work lands by push, so there are no PRs, comments or issue edits.
