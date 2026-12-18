@@ -43,7 +43,15 @@ It installs what is missing, copies the env files from the demo checkout, picks 
 
 ## 3. Before shot
 
-Before the first code change, drive your app URL headlessly at 1440x900 and save a screenshot that shows the problem to `/Users/alex/projects/grok-build-event/scratchpad/issue-N/before.png`.
+Before the first code change, with `$APP` your app URL and `$S` set to `/Users/alex/projects/grok-build-event/scratchpad/issue-N`:
+
+```bash
+D=.agents/skills/hackathon-implement/drive.mjs
+$D seed $APP
+$D shot $APP $S/before.png
+```
+
+Add the flags from "Drive the app" until the shot shows the problem, and keep the exact command for step 5. Done when you have looked at `before.png` and it shows the problem.
 
 ## 4. Implement
 
@@ -56,7 +64,15 @@ uv run pytest tests
 (cd frontend && node --test tests/*.test.mjs && npm run build)
 ```
 
-Then walk each criterion from step 1 in the headless browser on your app URL, through the real backend, and look at every screenshot you take. Save the same view as step 3 to `scratchpad/issue-N/after.png`. Done when each criterion is ticked from something you observed, or named as not exercisable (for example anything that needs a live call) with the reason. Go back to step 4 on any failure.
+Then walk each criterion from step 1 on your app URL with the commands from "Drive the app", and look at every screenshot you take. Finish with the pair for the report:
+
+```bash
+$D seed $APP
+$D shot $APP $S/after.png          # same flags as the before shot
+$D compare $S/before.png $S/after.png $S/before-after.png 608,348,218,100
+```
+
+Each region is `x,y,w,h` around one change, in the pixels of a single screenshot. Done when each criterion is ticked from something you observed, or named as not exercisable with the reason, and you have looked at `before-after.png` and every circle sits on its change in both halves. Go back to step 4 on any failure.
 
 ## 6. Review
 
@@ -82,9 +98,43 @@ A rejected push means main moved, so repeat all three lines. In a conflict keep 
 
 Close the issue with `gh issue close N`. Then finish in the order the "Finishing a GitHub issue" section of `AGENTS.md` gives: the report (commit hash on main, what you verified, what later issues need to know), the annotated image, and the status card as the very last action so it sits at the bottom.
 
+## Drive the app
+
+`drive.mjs` is the only script you need. It runs headless Chromium from `playwright-cli` against the real backend.
+
+```bash
+$D seed $APP                                   # new session holding seed.json: every kind, every status, edges
+$D tool $APP update_item '{"item_id":"Customer","status":"open"}'   # one board tool on the seeded session
+$D shot $APP out.png                           # seeded board, 1440x900, zoomed to fit
+$D shot $APP out.png --mobile                  # 390x844
+$D shot $APP out.png --empty                   # fresh empty board
+$D shot $APP out.png --click .debug-toggle --wait .debug-logs
+$D shot $APP out.png --keep-camera --tool 'strike_item {"item_id":"Customer"}'   # tool call while the page is open
+$D compare before.png after.png out.png 608,348,218,100 b:20,850,210,34 a:1378,18,34,34
+```
+
+`--click`, `--wait` and `--tool` repeat and run in the order given. Tool arguments take item titles in place of ids (except `near_id`). A compare region marks both halves, `b:` only the before half and `a:` only the after half. A new item kind or status goes into `seed.json`, and `tests/test_seed.py` fails until it is there.
+
+| Feature area | A user reaches it by | Drive it with |
+| --- | --- | --- |
+| Item kinds, statuses, arrows, frames, sketches | talking to the agent, or the sample button on an empty board | `seed`, then `shot` |
+| Board tools and what they change | asking the agent | `tool`, then `shot` |
+| Camera following the agent, failure notice | an agent change while the board is open | `shot --keep-camera --tool '...'` |
+| Toolbar, items drawer, debug logs, export dialog | the icon buttons | `shot --click '[aria-label="..."]'` |
+| Phone layout | a narrow window | `shot --mobile` |
+| Settle and cross out | selecting an item on the canvas, or the items drawer | the drawer buttons through `--click`, or `tool`. Canvas items have no selector |
+| The agent's own tool wrappers (shapes JSON, duplicate guards) | asking the agent | `run_tool` in `tests/test_backend.py`. `tool` calls the board service directly and skips them |
+| Voice call, mute, mute all, screen share, what the agent says or hears | the phone button | not headless. See below |
+
+Anything on the last row needs a live call, which costs credits, so name it as not exercisable unless the issue is about it. When it is, start a call in Chromium launched with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<speech.wav>`, which loops the WAV as the microphone, or publish the WAV into the room from Python with `livekit.rtc` and read the agent's transcription stream. Say in the report which of the two you ran.
+
 ## Gotchas
 
 - The Vite proxy reads `BACKEND_PORT`. A frontend started by hand without it talks to the demo backend on 8000.
 - A fresh worktree has no `.env.local*`, `.venv` or `node_modules`. `serve.sh` handles all three.
 - The board lives in `whiteboard.sqlite3` at the root of each checkout, so your worktree starts with its own empty board.
 - Work lands by push, so there are no PRs. Closing your own issue is the only write you make on GitHub.
+- `shot` shows the seeded session by answering the app's "create session" request with it. Without `seed` first it stops with an error, and `--empty` skips the swap.
+- Excalidraw redraws its hand-drawn strokes differently on every load, so two shots of the same board never match pixel for pixel. Do not diff screenshots.
+- Adding or removing an item changes the zoom-to-fit, which moves everything. For a before and after pair keep the same items, or pass `--keep-camera` to both shots.
+- The Read tool shrinks the 2904px wide compare image and prints the factor. Take region coordinates from the single 1440px screenshots, which it shows unscaled.

@@ -1,0 +1,20 @@
+[
+  ["add_item", {"title": "Live group vote", "body": "Team votes openly at the end", "status": "assumed"}],
+  ["add_item", {"title": "30-min voting block", "body": "Scheduled at 16:30", "status": "assumed", "depends_on": ["Live group vote"]}],
+  ["add_item", {"title": "Final decision rule", "kind": "diamond", "status": "open", "recommendation": "Top-ranked item ships first", "flip_condition": "founders want veto power", "depends_on": ["30-min voting block"]}],
+  ["add_item", {"title": "Customer", "kind": "ellipse", "status": "settled"}],
+  ["add_item", {"title": "Parking lot", "body": "Revisit pricing after launch", "kind": "note"}],
+  ["add_item", {"title": "Agenda", "body": "Intro\nVote\nWrap up", "kind": "bullet_list"}],
+  ["add_item", {"title": "Ideas from the call", "body": "Written straight on the board", "kind": "text"}],
+  ["add_item", {"title": "Storage", "kind": "sketch", "shapes": [
+    {"type": "rectangle", "x": 0, "y": 20, "width": 120, "height": 70, "label": "API", "show_label": true},
+    {"type": "arrow", "x1": 120, "y1": 55, "x2": 220, "y2": 55},
+    {"type": "cylinder", "x": 220, "y": 0, "width": 90, "height": 110}
+  ]}],
+  ["add_item", {"title": "Ideas to storage", "kind": "line", "spans": ["Ideas from the call", "Storage"]}],
+  ["add_item", {"title": "Voting flow", "kind": "frame", "spans": ["Live group vote", "30-min voting block"]}],
+  ["connect_items", {"from_id": "Customer", "to_id": "Parking lot", "label": "asks for", "is_dependency": false}],
+  ["add_item", {"title": "Dropped idea", "body": "Anonymous ballots"}],
+  ["add_item", {"title": "Print ballots", "depends_on": ["Dropped idea"]}],
+  ["strike_item", {"item_id": "Dropped idea", "reason": "Out of scope"}]
+]
