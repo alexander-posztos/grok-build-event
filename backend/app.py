@@ -63,14 +63,19 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
     hub = ConnectionHub()
     live_hosts = {}
 
-    async def on_board_changed(session_id, tool_name, result):
+    async def on_board_changed(session_id, entry, result):
         board = store.get_board(session_id)
         logs = store.list_logs(session_id)
+        # Send each full output once. Only summaries persist in the audit history.
+        for log in logs:
+            if log["id"] == entry["id"]:
+                log["result"] = result
+                break
         await hub.broadcast(
             session_id,
             {
                 "type": "board_sync",
-                "trigger": tool_name,
+                "trigger": entry["tool_name"],
                 "board": board,
                 "logs": logs,
             },

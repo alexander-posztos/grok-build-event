@@ -294,3 +294,25 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
         "inspect_board",
         "export_decision_markdown",
     }
+
+
+def test_live_tool_results_are_paired_with_their_audit_entries(tmp_path):
+    client, _ = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        args = {"title": "Plan"}
+        added = client.post(f"/api/sessions/{sid}/tools/add_item", json={"args": args}).json()
+        event = ws.receive_json()
+        assert event["logs"][0]["args"] == args
+        assert event["logs"][0]["result"] == added["result"]
+        assert event["logs"][0]["is_error"] is False
+        for args in ({"item_id": "missing"}, {}):
+            failed = client.post(f"/api/sessions/{sid}/tools/update_item", json={"args": args})
+            assert failed.status_code == 400
+            logs = client.get(f"/api/sessions/{sid}/logs").json()["logs"]
+            assert logs[0]["is_error"] is True
+            assert logs[0]["args"] == args
+            entry = ws.receive_json()["logs"][0]
+            assert entry["id"] == logs[0]["id"]
+            assert entry["result"]["error"] == failed.json()["detail"]

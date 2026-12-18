@@ -60,18 +60,22 @@ class AuditedToolRunner:
         started = time.perf_counter()
         try:
             result = fn()
-            latency_ms = (time.perf_counter() - started) * 1000.0
-            summary = self._summarize(tool_name, result)
-            self.store.log_tool(session_id, tool_name, args, summary, latency_ms, is_error=False)
-            if self.on_board_changed:
-                await self.on_board_changed(session_id, tool_name, result)
-            return result
-        except BoardError as exc:
-            latency_ms = (time.perf_counter() - started) * 1000.0
-            self.store.log_tool(session_id, tool_name, args, str(exc), latency_ms, is_error=True)
-            if self.on_board_changed:
-                await self.on_board_changed(session_id, tool_name, {"error": str(exc)})
-            raise ToolError(str(exc)) from exc
+        except Exception as exc:
+            message = str(exc) if isinstance(exc, (BoardError, TypeError)) else "Tool execution failed"
+            await self._record(session_id, tool_name, args, started, {"error": message}, message)
+            if isinstance(exc, BoardError):
+                raise ToolError(message) from exc
+            raise
+
+        await self._record(session_id, tool_name, args, started, result)
+        return result
+
+    async def _record(self, session_id, tool_name, args, started, result, error=None):
+        latency_ms = (time.perf_counter() - started) * 1000.0
+        summary = error if error is not None else self._summarize(tool_name, result)
+        entry = self.store.log_tool(session_id, tool_name, args, summary, latency_ms, is_error=error is not None)
+        if self.on_board_changed:
+            await self.on_board_changed(session_id, entry, result)
 
     def _summarize(self, tool_name, result):
         if tool_name == "add_item":
