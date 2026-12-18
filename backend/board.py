@@ -169,8 +169,8 @@ class BoardService:
             raise BoardError("between needs two different items")
         return {"relation": relation, "ids": ids}
 
-    def reposition(self, session_id, item, placement):
-        """Lays an existing item out again by a resolved placement, for move_item and arrange_items.
+    def stamp_placement(self, item, placement):
+        """Checks a resolved placement for an existing item and stamps it, for reposition and replace_item.
 
         The "at" stamp tells the canvas that the spot it drew the item at no longer counts.
         """
@@ -178,7 +178,18 @@ class BoardService:
             raise BoardError("Lines and frames follow the items they span and cannot be moved on their own")
         if item["id"] in placement["ids"]:
             raise BoardError("An item cannot be placed relative to itself")
-        return self.store.update_item(session_id, item["id"], placement={**placement, "at": time.time()})
+        return {**placement, "at": time.time()}
+
+    def reposition(self, session_id, item, placement):
+        """Lays an existing item out again by a resolved placement, for move_item and arrange_items."""
+        return self.store.update_item(session_id, item["id"], placement=self.stamp_placement(item, placement))
+
+    def clear(self, session_id):
+        """Wipes every item, arrow and stroke, for clear_board and delete_items("all").
+
+        cleared tells the canvas to drop the user's own drawings as well.
+        """
+        return {"cleared": True, "removed_items": self.store.clear_board(session_id)}
 
     def delete_items(self, session_id, refs):
         """Deletes items with their arrows and the lines that ran to them, and freehand strokes

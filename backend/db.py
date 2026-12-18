@@ -285,20 +285,48 @@ class Store:
             "placement",
         }
         updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
-        for col in ("shapes", "spans", "placement"):
-            if col in updates:
-                updates[col] = json.dumps(updates[col])
-        if not updates:
-            return self.get_item(session_id, item_id)
+        if updates:
+            with self._connect() as conn:
+                self._set_item(conn, session_id, item_id, updates)
+        return self.get_item(session_id, item_id)
+
+    def _set_item(self, conn, session_id, item_id, updates):
+        updates = {k: json.dumps(v) if k in ("shapes", "spans", "placement") else v for k, v in updates.items()}
         updates["updated_at"] = time.time()
         set_clause = ", ".join(f"{k} = ?" for k in updates)
-        params = list(updates.values()) + [session_id, item_id]
+        conn.execute(
+            f"UPDATE board_items SET {set_clause} WHERE session_id = ? AND id = ?",
+            list(updates.values()) + [session_id, item_id],
+        )
+
+    def replace_item(self, session_id, item_id, fields, drop_edges=False):
+        """Overwrites an item in one transaction, for replace_item. The marks drawn on it go,
+        and with drop_edges its arrows too. Returns the ids of the removed marks and the edge count."""
         with self._connect() as conn:
-            conn.execute(
-                f"UPDATE board_items SET {set_clause} WHERE session_id = ? AND id = ?",
-                params,
+            self._set_item(conn, session_id, item_id, fields)
+            marks = [
+                f"s{row['id']}"
+                for row in conn.execute(
+                    "SELECT id FROM board_strokes WHERE session_id = ? AND target_id = ?", (session_id, item_id)
+                )
+            ]
+            conn.execute("DELETE FROM board_strokes WHERE session_id = ? AND target_id = ?", (session_id, item_id))
+            removed_edges = 0
+            if drop_edges:
+                removed_edges = conn.execute(
+                    "DELETE FROM board_edges WHERE session_id = ? AND (from_id = ? OR to_id = ?)",
+                    (session_id, item_id, item_id),
+                ).rowcount
+            selected = json.loads(
+                conn.execute("SELECT selected_ids FROM sessions WHERE id = ?", (session_id,)).fetchone()["selected_ids"]
+                or "[]"
             )
-        return self.get_item(session_id, item_id)
+            if set(marks) & set(selected):
+                conn.execute(
+                    "UPDATE sessions SET selected_ids = ? WHERE id = ?",
+                    (json.dumps([i for i in selected if i not in marks]), session_id),
+                )
+        return marks, removed_edges
 
     def delete_items(self, session_id, item_ids, stroke_ids=()):
         """Delete strokes and items together. Return the number of removed edges."""

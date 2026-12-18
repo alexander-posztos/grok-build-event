@@ -31,7 +31,9 @@ def build(runner, session_id):
         relation: str = "",
         between: list[str] | None = None,
     ) -> dict:
-        """Move an existing item on the whiteboard without recreating it.
+        """Move an existing item on the whiteboard without recreating it. Only
+        when the user asks to move something that is otherwise right. To change
+        or redraw it, use replace_item.
 
         Pass near_id with relation left_of, right_of, above, or below, or
         between=[id_a, id_b] to put it between two items. Neighbors move aside

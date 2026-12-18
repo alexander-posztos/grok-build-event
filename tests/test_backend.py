@@ -406,6 +406,7 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
         "connect_items",
         "disconnect_items",
         "delete_items",
+        "replace_item",
         "move_item",
         "arrange_items",
         "clear_board",
@@ -608,13 +609,14 @@ def test_delete_items_removes_edges_spans_and_syncs_nothing_to_frame(tmp_path):
     with client.websocket_connect(f"/ws/{sid}") as ws:
         ws.receive_json()
         ws.send_json({"type": "selection_changed", "selected_ids": ["n2", "n3"]})
-        # An unknown id fails the whole call and leaves the board alone.
-        assert call("delete_items", item_ids=["n2", "n9"]).status_code == 400
+        # Only unknown ids fail the call and leave the board alone.
+        assert call("delete_items", item_ids=["n9"]).status_code == 400
         assert len(ws.receive_json()["board"]["items"]) == 5
 
-        res = call("delete_items", item_ids=["n2"])
+        # A stale id is skipped and the rest still goes.
+        res = call("delete_items", item_ids="n2, n9")
         # The line to the deleted item goes with it, the frame keeps its other member.
-        assert res.json()["result"] == {"deleted_ids": ["n2", "n4"], "removed_edges": 2}
+        assert res.json()["result"] == {"deleted_ids": ["n2", "n4"], "removed_edges": 2, "missing_ids": ["n9"]}
         sync = ws.receive_json()
         assert sync["trigger"] == "delete_items"
         assert [it["id"] for it in sync["board"]["items"]] == ["n1", "n3", "n5"]
@@ -622,7 +624,7 @@ def test_delete_items_removes_edges_spans_and_syncs_nothing_to_frame(tmp_path):
         assert sync["board"]["session"]["selected_ids"] == ["n3"]
         # Only the frame that shrank is left to look at, never the deleted items.
         assert sync["affected_ids"] == ["n5"]
-        assert sync["logs"][0]["result_summary"] == "Deleted n2, n4; removed 2 connections"
+        assert sync["logs"][0]["result_summary"] == "Deleted n2, n4; removed 2 connections; not found n9"
 
         # A frame goes away with its last member, and nothing is left to frame.
         call("delete_items", item_ids=["n3"])
@@ -661,7 +663,7 @@ def test_delete_freehand_alone_and_with_items(tmp_path):
         }))
 
     before = store.get_board(sid)
-    assert delete("n1", circle, foreign)["error"]
+    assert delete(foreign)["error"]
     assert store.get_board(sid) == before
     assert store.list_strokes(other)[0]["id"] == foreign
 
@@ -670,17 +672,17 @@ def test_delete_freehand_alone_and_with_items(tmp_path):
         response = client.post(f"/api/sessions/{sid}/tools/delete_items",
                                json={"args": {"item_ids": [circle, circle]}})
         assert response.status_code == 200, response.text
-        assert response.json()["result"] == {"deleted_ids": [circle], "removed_edges": 0}
+        assert response.json()["result"] == {"deleted_ids": [circle], "removed_edges": 0, "missing_ids": []}
         sync = ws.receive_json()
         assert sync["affected_ids"] == []
         assert [s["id"] for s in sync["board"]["strokes"]] == [mark, raw]
         assert sync["board"]["items"] == before["items"]
         assert sync["board"]["session"]["selected_ids"] == ["n1", "n2", mark, raw]
 
-    assert delete("n1", circle)["error"]  # An already removed stroke invalidates the batch.
-    result = delete("n1", mark, raw)
+    result = delete("n1", circle, mark, raw)
     assert not result["error"]
     assert json.loads(result["output"])["deleted_ids"] == ["n1", mark, raw]
+    assert json.loads(result["output"])["missing_ids"] == [circle]
     assert store.list_strokes(sid) == []
     assert store.get_session(sid)["selected_ids"] == ["n2"]
     assert [it["id"] for it in store.list_items(sid)] == ["n2"]
@@ -860,7 +862,7 @@ def test_clear_board_wipes_items_edges_strokes_and_selection(tmp_path):
     with client.websocket_connect(f"/ws/{sid}") as ws:
         ws.receive_json()
         ws.send_json({"type": "selection_changed", "selected_ids": ["n1"]})
-        assert call("clear_board").json()["result"] == {"removed_items": 2}
+        assert call("clear_board").json()["result"] == {"cleared": True, "removed_items": 2}
         sync = ws.receive_json()
         assert sync["trigger"] == "clear_board"
         board = sync["board"]
@@ -999,3 +1001,75 @@ def test_canvas_gesture_makes_percept_react_without_speech(tmp_path):
         assert sync["logs"][0]["result_summary"] == "Struck through n2: PostgreSQL"
         assert sync["logs"][0]["args"]["agent_reacts"] is False
         assert len(percept.replies) == 2
+
+
+def test_delete_items_takes_strings_and_all(tmp_path):
+    client, app = make_client(tmp_path)
+    store = app.state.store
+    sid = store.create_session()["id"]
+    tools = app.state.runner.build_tools(sid)
+
+    def delete(item_ids):
+        result = asyncio.run(run_tool(tools, {"name": "delete_items", "arguments": json.dumps({"item_ids": item_ids})}))
+        return result["output"] if result["error"] else json.loads(result["output"])
+
+    for title in "ABCDE":
+        add_item.operate(app.state.board, sid, title=title)
+    # "all" only clears on its own. In a list it is just an unknown title.
+    assert delete(["n1", "All", "n9"])["missing_ids"] == ["All", "n9"]
+    assert delete('["n2", "C"]')["deleted_ids"] == ["n2", "n3"]
+    assert delete("n4, n9")["deleted_ids"] == ["n4"]
+    assert "Nothing was changed" in delete("n9")
+    draw_freehand.operate(app.state.board, sid, points=[[0, 0], [1, 1]])
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        assert delete("all") == {"cleared": True, "removed_items": 1}
+        sync = ws.receive_json()
+        assert (sync["board"]["items"], sync["board"]["strokes"]) == ([], [])
+        assert sync["logs"][0]["result"]["cleared"]
+        assert sync["logs"][0]["result_summary"] == "Cleared the board; removed 1 item"
+
+
+def test_replace_item_keeps_id_spot_and_connections(tmp_path):
+    client, app = make_client(tmp_path)
+    board, store = app.state.board, app.state.store
+    sid = store.create_session()["id"]
+    add_item.operate(board, sid, title="Customer", kind="ellipse", body="Pays monthly", status="settled")
+    add_item.operate(board, sid, title="Orders", depends_on=["n1"])
+    add_item.operate(board, sid, title="Group", kind="frame", spans=["n1", "n2"])
+    mark = draw_freehand.operate(board, sid, gesture="circle", target_id="n1")["stroke"]["id"]
+    store.set_selection(sid, ["n1", mark])
+    tools = app.state.runner.build_tools(sid)
+
+    def replace(**args):
+        result = asyncio.run(run_tool(tools, {"name": "replace_item", "arguments": json.dumps(args)}))
+        return result["output"] if result["error"] else json.loads(result["output"])
+
+    cylinder = {"type": "cylinder", "x": 0, "y": 0, "width": 90, "height": 110}
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        result = replace(item_id="Customer", title="Customer DB", kind="sketch", shapes_json=json.dumps([cylinder]))
+        item = result["item"]
+        assert (item["id"], item["kind"], item["shapes"], item["body"], item["status"]) == (
+            "n1", "sketch", [cylinder], "", "assumed"
+        )
+        sync = ws.receive_json()
+        assert sync["affected_ids"] == ["n1"]
+        assert sync["board"]["strokes"] == []
+        assert sync["board"]["session"]["selected_ids"] == ["n1"]
+        assert len(sync["board"]["edges"]) == 1
+        assert store.get_item(sid, "n3")["spans"] == ["n1", "n2"]
+        assert sync["logs"][0]["result_summary"] == "Replaced n1 (Customer) with sketch: Customer DB"
+
+    moved = replace(item_id="n1", title="Customer", kind="ellipse", near_id="n2", relation="below", keep_connections=False)
+    assert moved["item"]["placement"]["ids"] == ["n2"] and moved["removed_edges"] == 1
+    assert store.list_edges(sid) == []
+    for bad in (
+        {"item_id": "n1", "title": "Customer", "kind": "ellipse"},
+        {"item_id": "n3", "title": "Group"},
+        {"item_id": "n1", "title": "Split", "kind": "line"},
+        {"item_id": "n9", "title": "Ghost"},
+    ):
+        assert isinstance(replace(**bad), str), bad
+    assert store.get_item(sid, "n1")["title"] == "Customer"
