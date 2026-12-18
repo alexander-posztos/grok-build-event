@@ -431,6 +431,20 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
     }
 
 
+def test_prompt_draws_named_things_as_labelled_shapes(tmp_path):
+    # Session a01d98d745 on 18 Dec: tables drawn as unlabeled cylinders with names only in the title.
+    from backend.agent import SYSTEM_INSTRUCTIONS
+
+    _, app = make_client(tmp_path)
+    tools = app.state.runner.build_tools(app.state.store.create_session()["id"])
+    add_item_doc = " ".join(next(s for s in tool_schemas(tools) if s["name"] == "add_item")["description"].split())
+    assert "(a table, service, component or step) is a rectangle with its name as the title" in SYSTEM_INSTRUCTIONS
+    assert "give its cylinder shape a label with its name" in SYSTEM_INSTRUCTIONS
+    assert "Keep sketches unlabeled unless they stand for named things." in SYSTEM_INSTRUCTIONS
+    assert "Its title and body are never drawn." in add_item_doc
+    assert '"cylinder","x":0,"y":0,"width":120,"height":80,"label":"optional"}' in add_item_doc
+
+
 def test_live_tool_results_are_paired_with_their_audit_entries(tmp_path):
     client, _ = make_client(tmp_path)
     sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]

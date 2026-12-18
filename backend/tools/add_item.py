@@ -121,10 +121,11 @@ def build(runner, session_id):
         Use connect_items instead when one item depends on the other.
         For kind="sketch", shapes_json is required (never describe a drawing
         in text): a JSON array of real editable Excalidraw shapes:
-        {"type":"rectangle"|"ellipse"|"diamond"|"cylinder","x":0,"y":0,"width":120,"height":80},
+        {"type":"rectangle"|"ellipse"|"diamond"|"cylinder","x":0,"y":0,"width":120,"height":80,"label":"optional"},
         {"type":"arrow"|"line","x1":0,"y1":0,"x2":100,"y2":0,"label":"optional"},
         {"type":"text","x":0,"y":0,"text":"..."}. Coordinates are local to
-        the sketch and start at 0,0. The title is for the board list only.
+        the sketch and start at 0,0. A sketch shows only its shapes' labels
+        and text shapes. Its title and body are never drawn.
         Use label for meaningful names, omit generic shape names and numbers.
         Set show_label=true if the user explicitly requests a generic label.
         Set allow_duplicate only when the user explicitly wants another identical sketch.
