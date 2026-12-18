@@ -1,15 +1,18 @@
 """FastAPI application owning sessions, LiveKit tokens, WebSocket sync, and SQLite."""
 
 import asyncio
+import json
 import os
+import subprocess
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.agent import AuditedToolRunner, LiveSessionHost, mint_livekit_token
@@ -21,8 +24,30 @@ from backend.recording import Recordings
 from backend.tools import TOOLS
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIST_DIR = ROOT_DIR / "frontend" / "dist"
 load_dotenv(ROOT_DIR / ".secrets" / ".env.local")
 load_dotenv(ROOT_DIR / ".env.local")
+
+
+def read_build_info():
+    """Returns pinned git commit and build timestamp from env, .build-info.json, or local git."""
+    info = {}
+    info_file = ROOT_DIR / ".build-info.json"
+    if info_file.is_file():
+        try:
+            info = json.loads(info_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            info = {}
+    commit = os.getenv("GIT_COMMIT") or info.get("git_commit")
+    if not commit:
+        try:
+            commit = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=ROOT_DIR, timeout=1, stderr=subprocess.DEVNULL, text=True
+            ).strip()
+        except (OSError, subprocess.SubprocessError):
+            commit = "unknown"
+    build_time = os.getenv("BUILD_TIME") or info.get("build_time")
+    return {"git_commit": commit, "build_time": build_time}
 
 
 # Pen gestures the canvas recognizes on an item: circling picks it, striking through rejects it.
@@ -169,6 +194,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
                 await host.stop()
             live_hosts.clear()
 
+    build_info = read_build_info()
     app = FastAPI(title="Whiteboard Thinking Partner", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
@@ -177,6 +203,12 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def add_commit_header(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Git-Commit"] = build_info["git_commit"]
+        return response
     app.websocket("/ws/{session_id}/record")(recordings.connect)
     app.state.store = store
     app.state.board = board_service
@@ -189,6 +221,8 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
         await local_agent.sync_login()
         return {
             "ok": True,
+            "git_commit": build_info["git_commit"],
+            "build_time": build_info["build_time"],
             "has_livekit": bool(os.getenv("LIVEKIT_URL") and os.getenv("LIVEKIT_API_KEY") and os.getenv("LIVEKIT_API_SECRET")),
             "has_mazed": bool(os.getenv("MAZED_API_KEY")),
             "local_agent_model": local_agent.model_name,
@@ -368,6 +402,22 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
             pass
         finally:
             hub.disconnect(session_id, ws)
+
+    if FRONTEND_DIST_DIR.is_dir():
+        dist_root = FRONTEND_DIST_DIR.resolve()
+        assets_dir = dist_root / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        async def serve_spa(full_path: str):
+            if full_path in ("api", "ws") or full_path.startswith(("api/", "ws/")):
+                raise HTTPException(status_code=404, detail="Not found")
+            if full_path:
+                candidate = (dist_root / full_path).resolve()
+                if candidate.is_file() and dist_root in candidate.parents:
+                    return FileResponse(candidate)
+            return FileResponse(dist_root / "index.html")
 
     return app
 
