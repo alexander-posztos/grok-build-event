@@ -6,7 +6,8 @@
 //       --mobile          390x844 viewport
 //       --empty           a fresh empty board instead of the seeded one
 //       --keep-camera     skip zoom to fit
-//       --click <sel>     click a selector (these three repeat and run in the order given)
+//       --click <sel>     click a selector (these four repeat and run in the order given)
+//       --hover <sel>     hover a selector and keep the pointer there for the shot
 //       --wait <sel>      wait for a selector
 //       --tool "<name> <json-args>"   run a board tool while the page is open, so the camera move
 //                         and the failure notice show. A failing call is reported, not fatal.
@@ -78,11 +79,11 @@ async function settled(page) {
 }
 
 async function shot(url, out, flags) {
-  if (!url || !out) die("usage: drive.mjs shot <app-url> <out.png> [--mobile] [--empty] [--keep-camera] [--click sel] [--wait sel] [--tool call]");
+  if (!url || !out) die("usage: drive.mjs shot <app-url> <out.png> [--mobile] [--empty] [--keep-camera] [--click sel] [--hover sel] [--wait sel] [--tool call]");
   const steps = [];
   const on = new Set();
   for (let i = 0; i < flags.length; i++) {
-    if (["--click", "--wait", "--tool"].includes(flags[i])) {
+    if (["--click", "--hover", "--wait", "--tool"].includes(flags[i])) {
       if (i + 1 >= flags.length) die(`missing value for ${flags[i]}`);
       steps.push([flags[i], flags[++i]]);
     } else if (["--mobile", "--empty", "--keep-camera"].includes(flags[i])) {
@@ -129,6 +130,7 @@ async function shot(url, out, flags) {
   }
   for (const [kind, value] of steps) {
     if (kind === "--click") await page.locator(value).first().click();
+    else if (kind === "--hover") await page.locator(value).first().hover();
     else if (kind === "--wait") await page.waitForSelector(value);
     else {
       const [, name, args] = value.match(/^(\S+)\s*(.*)$/s);
@@ -136,7 +138,7 @@ async function shot(url, out, flags) {
       if (!ok) console.log(`${name} failed: ${JSON.stringify(data)}`);
     }
   }
-  await page.mouse.move(0, 0);
+  if (!steps.some(([kind]) => kind === "--hover")) await page.mouse.move(0, 0);
   mkdirSync(dirname(resolve(out)), { recursive: true });
   writeFileSync(out, await settled(page));
   await browser.close();
