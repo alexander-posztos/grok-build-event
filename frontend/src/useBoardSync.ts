@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { buildSceneElements } from "./excalidrawBridge";
 import { CAMERA_FIT, cameraTargets } from "./autoZoom";
 import { mergeTools, type DebugEvent } from "./logEvents";
+import type { EdgeRef } from "./excalidrawBridge";
 import type { BoardState, ToolLogEntry } from "./types";
 
 type Callbacks = {
@@ -107,10 +108,10 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
     };
   }, []);
 
-  // Tells the backend which board items the user has selected, for inspect_board.
-  const sendSelection = useCallback((ids: string[]) => {
+  // Tells the backend which board items and arrows the user has selected, for inspect_board.
+  const sendSelection = useCallback((ids: string[], edges: EdgeRef[]) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "selection_changed", selected_ids: ids }));
+      wsRef.current.send(JSON.stringify({ type: "selection_changed", selected_ids: ids, selected_edges: edges }));
     }
   }, []);
 

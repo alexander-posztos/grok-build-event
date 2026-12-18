@@ -3,6 +3,7 @@
 from livekit.agents import function_tool
 
 from backend.board import (
+    edge_ref,
     VALID_KINDS,
     VALID_STATUSES,
     BoardError,
@@ -67,17 +68,10 @@ def operate(
         placement=placement,
     )
 
-    edges = []
-    for dep in dep_items:
-        edges.append(
-            board.store.add_edge(
-                session_id,
-                from_id=dep["id"],
-                to_id=item["id"],
-                label="depends on",
-                is_dependency=True,
-            )
-        )
+    edges = [
+        edge_ref(board.store.add_edge(session_id, from_id=dep["id"], to_id=item["id"], label="depends on"))
+        for dep in dep_items
+    ]
     return {"item": item, "edges": edges}
 
 

@@ -73,6 +73,7 @@ export interface SessionInfo {
   room_name: string;
   title: string;
   selected_ids: string[];
+  selected_edges: { from: string; to: string }[];
   created_at: number;
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
-import { extractSelectedBoardIds } from "./excalidrawBridge";
+import { extractSelection } from "./excalidrawBridge";
 import { LiveKitCall, screenShareFailureMessage } from "./livekitCall";
 import type { ScreenShareSurface } from "./livekitCall";
 import { ControlRail } from "./ControlRail";
@@ -211,12 +211,12 @@ export default function App() {
       // Excalidraw emits its first change after loading its initial scene.
       if (!canvasReady) setCanvasReady(true);
 
-      const nextIds = extractSelectedBoardIds(elements, appState.selectedElementIds || {});
-      const key = nextIds.join(",");
+      const selection = extractSelection(elements, appState.selectedElementIds || {});
+      const key = JSON.stringify(selection);
       if (key !== lastSelectionKey.current) {
         lastSelectionKey.current = key;
-        setSelectedIds(nextIds);
-        sendSelection(nextIds);
+        setSelectedIds(selection.ids);
+        sendSelection(selection.ids, selection.edges);
       }
     },
     [canvasReady, drawer, sendSelection],

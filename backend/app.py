@@ -67,19 +67,24 @@ class ConnectionHub:
 def affected_item_ids(before, after):
     """Lists the items a tool call created or changed, by diffing board snapshots.
 
-    Works for any tool. New edges count as touching both endpoints, a new item
-    placed relative to others counts as touching them because they may move
-    aside, and deleted items drop out because only items still on the board
-    are reported.
+    Works for any tool. A new or relabelled edge touches both endpoints, and so
+    does an edge removed between two items that stay. A new item placed relative
+    to others touches them because they may move aside. Deleted items drop out
+    because only items still on the board are reported.
     """
     old_items = {it["id"]: it for it in (before or {}).get("items", [])}
-    old_edges = {e["id"] for e in (before or {}).get("edges", [])}
+    old_edges = {e["id"]: e for e in (before or {}).get("edges", [])}
+    new_edges = {e["id"] for e in after["edges"]}
     touched = {it["id"] for it in after["items"] if old_items.get(it["id"]) != it}
     for item in after["items"]:
         if item["id"] not in old_items:
             touched.update((item.get("placement") or {}).get("ids", []))
     for edge in after["edges"]:
-        if edge["id"] not in old_edges:
+        if old_edges.get(edge["id"]) != edge:
+            touched.update((edge["from_id"], edge["to_id"]))
+    kept = {it["id"] for it in after["items"]}
+    for edge_id, edge in old_edges.items():
+        if edge_id not in new_edges and {edge["from_id"], edge["to_id"]} <= kept:
             touched.update((edge["from_id"], edge["to_id"]))
     return [it["id"] for it in after["items"] if it["id"] in touched]
 
@@ -311,7 +316,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
             while True:
                 msg = await ws.receive_json()
                 if msg.get("type") == "selection_changed":
-                    store.set_selection(session_id, msg.get("selected_ids", []))
+                    store.set_selection(session_id, msg.get("selected_ids", []), msg.get("selected_edges", []))
         except WebSocketDisconnect:
             pass
         finally:

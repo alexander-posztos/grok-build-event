@@ -276,7 +276,7 @@ export function buildSceneElements(
       strokeColor: edge.is_dependency ? "#64748b" : "#94a3b8",
       strokeStyle: edge.is_dependency ? "solid" : "dashed",
       strokeWidth: 1.5,
-      customData: { boardEdgeId: edge.id },
+      customData: { boardEdgeId: edge.id, from: edge.from_id, to: edge.to_id },
       ...(edge.label ? { label: { text: edge.label, fontSize: 12 } } : {}),
     });
   }
@@ -304,15 +304,21 @@ export function buildSceneElements(
   return [...converted.map(settle), ...preservedSketch.map(settle), ...freehand.strokes, ...userElements];
 }
 
-export function extractSelectedBoardIds(
+export type EdgeRef = { from: string; to: string };
+
+/** The board items and arrows behind the selected canvas elements. Arrows are named by their two item ids. */
+export function extractSelection(
   elements: readonly Record<string, any>[],
   selectedElementIds: Record<string, boolean>,
-): string[] {
+): { ids: string[]; edges: EdgeRef[] } {
   const ids = new Set<string>();
+  const edges = new Map<string, EdgeRef>();
   for (const el of elements) {
     if (!selectedElementIds[el.id]) continue;
-    const boardId = el.customData?.boardItemId ?? el.customData?.boardStrokeId;
+    const cd = el.customData;
+    const boardId = cd?.boardItemId ?? cd?.boardStrokeId;
     if (boardId) ids.add(String(boardId));
+    if (cd?.boardEdgeId && cd.from && cd.to) edges.set(String(cd.boardEdgeId), { from: String(cd.from), to: String(cd.to) });
   }
-  return Array.from(ids);
+  return { ids: Array.from(ids), edges: Array.from(edges.values()) };
 }

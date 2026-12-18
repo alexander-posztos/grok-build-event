@@ -96,8 +96,11 @@ class Store:
                     conn.execute(
                         f"ALTER TABLE board_items ADD COLUMN {col} TEXT NOT NULL DEFAULT '[]'"
                     )
-            if "item_seq" not in {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}:
+            session_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
+            if "item_seq" not in session_cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN item_seq INTEGER NOT NULL DEFAULT 0")
+            if "selected_edges" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN selected_edges TEXT NOT NULL DEFAULT '[]'")
             if "placement" not in cols:
                 conn.execute("ALTER TABLE board_items ADD COLUMN placement TEXT NOT NULL DEFAULT '{}'")
 
@@ -169,21 +172,28 @@ class Store:
     def get_session(self, session_id):
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT id, room_name, title, selected_ids, created_at FROM sessions WHERE id = ?",
+                "SELECT id, room_name, title, selected_ids, selected_edges, created_at FROM sessions WHERE id = ?",
                 (session_id,),
             ).fetchone()
         if not row:
             return None
         data = dict(row)
         data["selected_ids"] = json.loads(data["selected_ids"])
+        data["selected_edges"] = json.loads(data["selected_edges"])
         return data
 
-    def set_selection(self, session_id, selected_ids):
+    def set_selection(self, session_id, selected_ids, selected_edges=None):
+        """Stores the user's selected item ids and, when given, selected arrows as [{from, to}]."""
         with self._connect() as conn:
             conn.execute(
                 "UPDATE sessions SET selected_ids = ? WHERE id = ?",
                 (json.dumps(list(selected_ids)), session_id),
             )
+            if selected_edges is not None:
+                conn.execute(
+                    "UPDATE sessions SET selected_edges = ? WHERE id = ?",
+                    (json.dumps(list(selected_edges)), session_id),
+                )
 
     def next_item_id(self, session_id):
         """Hands out the next id from the session's counter, so a deleted item's id is never reused."""
@@ -328,6 +338,21 @@ class Store:
             "is_dependency": bool(is_dependency),
             "created_at": now,
         }
+
+    def relabel_edges(self, session_id, from_id, to_id, label):
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE board_edges SET label = ? WHERE session_id = ? AND from_id = ? AND to_id = ?",
+                (label, session_id, from_id, to_id),
+            )
+
+    def delete_edges(self, session_id, from_id, to_id):
+        """Removes the arrows from from_id to to_id. Returns how many went."""
+        with self._connect() as conn:
+            return conn.execute(
+                "DELETE FROM board_edges WHERE session_id = ? AND from_id = ? AND to_id = ?",
+                (session_id, from_id, to_id),
+            ).rowcount
 
     def list_items(self, session_id):
         with self._connect() as conn:

@@ -1,8 +1,8 @@
-"""connect_items draws an arrow between two items, a dependency unless told otherwise."""
+"""connect_items draws an arrow between two items, a dependency unless told otherwise, or relabels an existing one."""
 
 from livekit.agents import function_tool
 
-from backend.board import BoardError
+from backend.board import BoardError, edge_ref
 
 
 def operate(board, session_id, from_id, to_id, label="", is_dependency=True):
@@ -14,34 +14,33 @@ def operate(board, session_id, from_id, to_id, label="", is_dependency=True):
             "from_id and to_id must be different items. Do not redraw the sketch.",
             notice="Choose two separate items to connect.",
         )
+    label = label.strip()
+    pair = f"{source['id']} -> {target['id']}"
 
-    # Retries after a transient failure should not pile up duplicate arrows.
+    # Retries after a transient failure should not pile up duplicate arrows,
+    # and a new label on an existing arrow relabels it.
     for edge in board.store.list_edges(session_id):
         if edge["from_id"] == source["id"] and edge["to_id"] == target["id"]:
-            return {
-                "edge": edge,
-                "message": f"Already connected {source['id']} -> {target['id']}",
-            }
+            if label and label != edge["label"]:
+                board.store.relabel_edges(session_id, source["id"], target["id"], label)
+                return {"edge": edge_ref({**edge, "label": label}), "message": f"Relabelled {pair}: {label}"}
+            return {"edge": edge_ref(edge), "message": f"Already connected {pair}"}
 
     edge = board.store.add_edge(
         session_id,
         from_id=source["id"],
         to_id=target["id"],
-        label=label.strip(),
+        label=label,
         is_dependency=is_dependency,
     )
     return {
-        "edge": edge,
-        "message": (
-            f"Connected {source['id']} ({source['title']}) -> "
-            f"{target['id']} ({target['title']})"
-        ),
+        "edge": edge_ref(edge),
+        "message": f"Connected {source['id']} ({source['title']}) -> {target['id']} ({target['title']})",
     }
 
 
 def summarize(result):
-    e = result["edge"]
-    return result.get("message") or f"Connected {e['from_id']} -> {e['to_id']}"
+    return result["message"]
 
 
 def build(runner, session_id):
@@ -55,7 +54,10 @@ def build(runner, session_id):
         """Connect two whiteboard items with an arrow. Set is_dependency=True when to_id depends on from_id.
 
         from_id and to_id must be real item ids (n1, n2, ...) returned by
-        add_item or inspect_board, never invented ids or titles.
+        add_item or inspect_board, never invented ids or titles. Arrows are
+        named by these two ids. To relabel an existing arrow, call this again
+        with the same from_id and to_id and the new label. To remove an arrow,
+        use disconnect_items.
         """
         args = {
             "from_id": from_id,

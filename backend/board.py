@@ -71,6 +71,15 @@ def normalize_text(value, kind):
     return value.replace("\\n", "\n").strip()
 
 
+def edge_ref(edge):
+    """An arrow as tool results show it. Arrows are named by their two item ids, never by an edge id."""
+    return {"from": edge["from_id"], "to": edge["to_id"], "label": edge["label"]}
+
+
+def edge_listing(edges):
+    return "; ".join(f"{e['from_id']} -> {e['to_id']}" + (f" ({e['label']})" if e["label"] else "") for e in edges) or "no arrows"
+
+
 class BoardError(ValueError):
     def __init__(self, message, *, notice=None):
         super().__init__(message)

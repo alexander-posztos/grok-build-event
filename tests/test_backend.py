@@ -215,7 +215,7 @@ def test_mazed_sketch_and_connection_retry(tmp_path):
     assert error["error"] and circle["id"] in error["output"] and note["id"] in error["output"]
     retry = call("connect_items", from_id=circle["id"], to_id=note["id"])
     assert not retry["error"]
-    assert json.loads(retry["output"])["edge"]["from_id"] == circle["id"]
+    assert json.loads(retry["output"])["edge"]["from"] == circle["id"]
     # The voice tool passes kind and spans through to the board.
     frame = call("add_item", title="Group", kind="frame", spans=[circle["id"], note["id"]])
     assert json.loads(frame["output"])["item"]["spans"] == [circle["id"], note["id"]]
@@ -255,14 +255,14 @@ def test_connect_items_recovery_and_dedupe(tmp_path):
     )
     assert ok.status_code == 200
     edge = ok.json()["result"]["edge"]
-    assert (edge["from_id"], edge["to_id"]) == (a, b)
+    assert edge == {"from": a, "to": b, "label": "calls"}
 
     # Retrying the same connection reuses the edge instead of stacking arrows.
     again = client.post(
         f"/api/sessions/{session_id}/tools/connect_items",
         json={"args": {"from_id": a, "to_id": b}},
     )
-    assert again.json()["result"]["edge"]["id"] == edge["id"]
+    assert again.json()["result"]["edge"] == edge
     board = client.get(f"/api/sessions/{session_id}").json()["board"]
     assert len(board["edges"]) == 1
 
@@ -283,6 +283,61 @@ def test_connect_items_recovery_and_dedupe(tmp_path):
         json={"args": {"item_id": a, "reason": "UI cut from v1"}},
     ).json()["result"]
     assert {f["id"] for f in strike["flagged_dependents"]} == {b}
+
+
+def test_relabel_disconnect_and_selected_arrows(tmp_path):
+    client, app = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+
+    def call(tool, **args):
+        return client.post(f"/api/sessions/{sid}/tools/{tool}", json={"args": args})
+
+    for title in ("Products", "Order_Items", "Orders"):
+        call("add_item", title=title)
+    call("connect_items", from_id="n1", to_id="n2", label="1:N")
+    call("add_item", title="Invoice", depends_on=["n3"])
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        # A new label relabels the arrow, an empty or identical one leaves it alone.
+        relabel = call("connect_items", from_id="n1", to_id="n2", label="N:N").json()["result"]
+        assert relabel == {"edge": {"from": "n1", "to": "n2", "label": "N:N"}, "message": "Relabelled n1 -> n2: N:N"}
+        sync = ws.receive_json()
+        assert sync["board"]["edges"][0]["label"] == "N:N"
+        assert sync["affected_ids"] == ["n1", "n2"]
+        for label in ("", "N:N"):
+            assert call("connect_items", from_id="n1", to_id="n2", label=label).json()["result"]["message"] == "Already connected n1 -> n2"
+            ws.receive_json()
+
+        ws.send_json({"type": "selection_changed", "selected_ids": [], "selected_edges": [{"from": "n1", "to": "n2"}]})
+        assert call("inspect_board").json()["result"]["selected_edges"] == [{"from": "n1", "to": "n2"}]
+        ws.receive_json()
+
+        # Disconnecting removes only the arrow, and an unknown pair lists the arrows that exist.
+        assert call("disconnect_items", from_id="n1", to_id="n2").json()["result"] == {"from": "n1", "to": "n2"}
+        sync = ws.receive_json()
+        assert len(sync["board"]["items"]) == 4
+        assert [(e["from_id"], e["to_id"]) for e in sync["board"]["edges"]] == [("n3", "n4")]
+        assert sync["affected_ids"] == ["n1", "n2"]
+        missing = call("disconnect_items", from_id="n1", to_id="n2")
+        assert missing.status_code == 400
+        assert "n3 -> n4 (depends on)" in missing.json()["detail"]
+        assert "n3 -> n4 (depends on)" in call("disconnect_items", from_id="n1", to_id="n99").json()["detail"]
+        # A removed arrow is no longer selected, even once it is drawn again.
+        call("connect_items", from_id="n1", to_id="n2")
+        assert call("inspect_board").json()["result"]["selected_edges"] == []
+
+    # Arrows in tool results are named by their two items, never by an edge id.
+    assert call("add_item", title="Report", depends_on=["n4"]).json()["result"]["edges"] == [
+        {"from": "n4", "to": "n5", "label": "depends on"}
+    ]
+    assert all("id" not in e for e in call("inspect_board").json()["result"]["edges"])
+
+    # Every new call is audited, the failed disconnect as an error.
+    logs = app.state.store.list_logs(sid)
+    disconnects = [(l["is_error"], l["result_summary"]) for l in logs if l["tool_name"] == "disconnect_items"]
+    assert disconnects[0][0] and disconnects[1][0] and disconnects[2] == (False, "Disconnected n1 -> n2")
+    assert any(l["result_summary"] == "Relabelled n1 -> n2: N:N" for l in logs)
 
 
 def test_body_newline_normalization(tmp_path):
@@ -337,6 +392,7 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
         "add_item",
         "update_item",
         "connect_items",
+        "disconnect_items",
         "delete_items",
         "strike_item",
         "draw_freehand",
