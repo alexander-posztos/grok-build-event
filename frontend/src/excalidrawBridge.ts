@@ -45,7 +45,8 @@ const STATUS_STYLE: Record<
 
 const CARD_W = 264;
 const CARD_H = 128;
-const GAP_X = 68;
+// Wide enough that a connector label between two cards leaves the line visible on both sides.
+const GAP_X = 120;
 const GAP_Y = 54;
 
 const PAD = 16;
@@ -95,8 +96,8 @@ function strikeLine(itemId: string, x: number, y: number, w: number, h: number, 
       [w, h],
     ],
     strokeColor: "#e11d48",
-    strokeWidth: 3,
-    roughness: 2,
+    strokeWidth: 2.5,
+    roughness: 1,
     customData: { boardItemId: itemId, isStrikeOverlay: true },
   };
 }
@@ -377,7 +378,7 @@ export function buildSceneElements(
     placed.set(item.id, { x, y, w, h: height });
 
     const stroke = {
-      strokeColor: sticky ? "#fde68a" : style.strokeColor,
+      strokeColor: sticky ? "#fcd34d" : style.strokeColor,
       strokeStyle: sticky ? "solid" : style.strokeStyle,
       strokeWidth: item.status === "open" || item.status === "flagged" ? 2.5 : note ? 1 : 1.5,
       opacity: style.opacity,
