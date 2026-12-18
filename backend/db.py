@@ -1,0 +1,288 @@
+"""SQLite storage for sessions, whiteboard items, dependency edges, and tool logs."""
+
+import json
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+
+DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "whiteboard.sqlite3"
+
+
+class Store:
+    """Thin SQLite wrapper owned by FastAPI for board state and audit logs."""
+
+    def __init__(self, db_path=DEFAULT_DB_PATH):
+        self.db_path = str(db_path)
+        self._init_schema()
+
+    def _connect(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
+    def _init_schema(self):
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS sessions (
+                    id TEXT PRIMARY KEY,
+                    room_name TEXT NOT NULL,
+                    title TEXT NOT NULL DEFAULT 'Untitled session',
+                    selected_ids TEXT NOT NULL DEFAULT '[]',
+                    created_at REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS board_items (
+                    id TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    body TEXT NOT NULL DEFAULT '',
+                    kind TEXT NOT NULL DEFAULT 'card',
+                    status TEXT NOT NULL DEFAULT 'assumed',
+                    recommendation TEXT NOT NULL DEFAULT '',
+                    flip_condition TEXT NOT NULL DEFAULT '',
+                    near_id TEXT NOT NULL DEFAULT '',
+                    flag_reason TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (session_id, id),
+                    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS board_edges (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    from_id TEXT NOT NULL,
+                    to_id TEXT NOT NULL,
+                    label TEXT NOT NULL DEFAULT '',
+                    is_dependency INTEGER NOT NULL DEFAULT 1,
+                    created_at REAL NOT NULL,
+                    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS tool_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    tool_name TEXT NOT NULL,
+                    args_json TEXT NOT NULL,
+                    result_summary TEXT NOT NULL,
+                    is_error INTEGER NOT NULL DEFAULT 0,
+                    latency_ms REAL NOT NULL,
+                    created_at REAL NOT NULL,
+                    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+                );
+                """
+            )
+
+    def create_session(self, title="Untitled session", room_name=None):
+        session_id = uuid.uuid4().hex[:10]
+        room = room_name or f"board-{session_id}"
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO sessions (id, room_name, title, created_at) VALUES (?, ?, ?, ?)",
+                (session_id, room, title, now),
+            )
+        return {"id": session_id, "room_name": room, "title": title, "created_at": now}
+
+    def get_session(self, session_id):
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, room_name, title, selected_ids, created_at FROM sessions WHERE id = ?",
+                (session_id,),
+            ).fetchone()
+        if not row:
+            return None
+        data = dict(row)
+        data["selected_ids"] = json.loads(data["selected_ids"])
+        return data
+
+    def set_selection(self, session_id, selected_ids):
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE sessions SET selected_ids = ? WHERE id = ?",
+                (json.dumps(list(selected_ids)), session_id),
+            )
+
+    def next_item_id(self, session_id):
+        with self._connect() as conn:
+            count = conn.execute(
+                "SELECT COUNT(*) FROM board_items WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()[0]
+        return f"n{count + 1}"
+
+    def add_item(
+        self,
+        session_id,
+        title,
+        body="",
+        kind="card",
+        status="assumed",
+        recommendation="",
+        flip_condition="",
+        near_id="",
+    ):
+        item_id = self.next_item_id(session_id)
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO board_items
+                    (id, session_id, title, body, kind, status, recommendation,
+                     flip_condition, near_id, flag_reason, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)
+                """,
+                (
+                    item_id,
+                    session_id,
+                    title,
+                    body,
+                    kind,
+                    status,
+                    recommendation,
+                    flip_condition,
+                    near_id,
+                    now,
+                    now,
+                ),
+            )
+        return self.get_item(session_id, item_id)
+
+    def get_item(self, session_id, item_id):
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM board_items WHERE session_id = ? AND id = ?",
+                (session_id, item_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_item(self, session_id, item_id, **fields):
+        allowed = {
+            "title",
+            "body",
+            "kind",
+            "status",
+            "recommendation",
+            "flip_condition",
+            "flag_reason",
+        }
+        updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
+        if not updates:
+            return self.get_item(session_id, item_id)
+        updates["updated_at"] = time.time()
+        set_clause = ", ".join(f"{k} = ?" for k in updates)
+        params = list(updates.values()) + [session_id, item_id]
+        with self._connect() as conn:
+            conn.execute(
+                f"UPDATE board_items SET {set_clause} WHERE session_id = ? AND id = ?",
+                params,
+            )
+        return self.get_item(session_id, item_id)
+
+    def add_edge(self, session_id, from_id, to_id, label="", is_dependency=True):
+        edge_id = uuid.uuid4().hex[:8]
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO board_edges
+                    (id, session_id, from_id, to_id, label, is_dependency, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (edge_id, session_id, from_id, to_id, label, 1 if is_dependency else 0, now),
+            )
+        return {
+            "id": edge_id,
+            "session_id": session_id,
+            "from_id": from_id,
+            "to_id": to_id,
+            "label": label,
+            "is_dependency": bool(is_dependency),
+            "created_at": now,
+        }
+
+    def list_items(self, session_id):
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM board_items WHERE session_id = ? ORDER BY created_at ASC, id ASC",
+                (session_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_edges(self, session_id):
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM board_edges WHERE session_id = ? ORDER BY created_at ASC",
+                (session_id,),
+            ).fetchall()
+        out = []
+        for r in rows:
+            item = dict(r)
+            item["is_dependency"] = bool(item["is_dependency"])
+            out.append(item)
+        return out
+
+    def get_board(self, session_id):
+        session = self.get_session(session_id)
+        if not session:
+            return None
+        return {
+            "session": session,
+            "items": self.list_items(session_id),
+            "edges": self.list_edges(session_id),
+        }
+
+    def log_tool(self, session_id, tool_name, args, result_summary, latency_ms, is_error=False):
+        now = time.time()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO tool_logs
+                    (session_id, tool_name, args_json, result_summary, is_error, latency_ms, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    session_id,
+                    tool_name,
+                    json.dumps(args, default=str),
+                    result_summary[:500],
+                    1 if is_error else 0,
+                    round(latency_ms, 2),
+                    now,
+                ),
+            )
+            log_id = cur.lastrowid
+        return {
+            "id": log_id,
+            "session_id": session_id,
+            "tool_name": tool_name,
+            "args": args,
+            "result_summary": result_summary[:500],
+            "is_error": bool(is_error),
+            "latency_ms": round(latency_ms, 2),
+            "created_at": now,
+        }
+
+    def list_logs(self, session_id, limit=50):
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, session_id, tool_name, args_json, result_summary,
+                       is_error, latency_ms, created_at
+                FROM tool_logs
+                WHERE session_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (session_id, limit),
+            ).fetchall()
+        out = []
+        for r in rows:
+            entry = dict(r)
+            entry["args"] = json.loads(entry.pop("args_json"))
+            entry["is_error"] = bool(entry["is_error"])
+            out.append(entry)
+        return out

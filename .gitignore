@@ -1,5 +1,10 @@
 .venv/
 __pycache__/
+frontend/node_modules/
+frontend/dist/
+.playwright-cli/
+scratchpad/
+*.tsbuildinfo
 .env
 .env.*
 !.env.example

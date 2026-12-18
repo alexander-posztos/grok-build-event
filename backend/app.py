@@ -1,0 +1,256 @@
+"""FastAPI application owning sessions, LiveKit tokens, WebSocket sync, and SQLite."""
+
+import asyncio
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
+
+from backend.agent import AuditedToolRunner, LiveSessionHost, mint_livekit_token
+from backend.board import BoardError, BoardService
+from backend.db import DEFAULT_DB_PATH, Store
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT_DIR / ".secrets" / ".env.local")
+load_dotenv(ROOT_DIR / ".env.local")
+
+
+class CreateSessionRequest(BaseModel):
+    title: str = "Whiteboard session"
+    connect_voice: bool = True
+
+
+class ToolCallRequest(BaseModel):
+    args: dict = {}
+
+
+class ConnectionHub:
+    """Tracks browser WebSocket clients per session."""
+
+    def __init__(self):
+        self.sockets = {}
+
+    async def connect(self, session_id, ws):
+        await ws.accept()
+        self.sockets.setdefault(session_id, set()).add(ws)
+
+    def disconnect(self, session_id, ws):
+        group = self.sockets.get(session_id)
+        if group:
+            group.discard(ws)
+            if not group:
+                self.sockets.pop(session_id, None)
+
+    async def broadcast(self, session_id, payload):
+        dead = []
+        for ws in list(self.sockets.get(session_id, ())):
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.disconnect(session_id, ws)
+
+
+def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
+    store = Store(db_path=db_path)
+    board_service = BoardService(store)
+    hub = ConnectionHub()
+    live_hosts = {}
+
+    async def on_board_changed(session_id, tool_name, result):
+        board = store.get_board(session_id)
+        logs = store.list_logs(session_id)
+        await hub.broadcast(
+            session_id,
+            {
+                "type": "board_sync",
+                "trigger": tool_name,
+                "board": board,
+                "logs": logs,
+            },
+        )
+
+    runner = AuditedToolRunner(store, board_service, on_board_changed=on_board_changed)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        yield
+        for host in list(live_hosts.values()):
+            await host.stop()
+        live_hosts.clear()
+
+    app = FastAPI(title="Whiteboard Thinking Partner", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.state.store = store
+    app.state.board = board_service
+    app.state.runner = runner
+
+    @app.get("/api/health")
+    async def health():
+        return {
+            "ok": True,
+            "has_livekit": bool(os.getenv("LIVEKIT_URL") and os.getenv("LIVEKIT_API_KEY") and os.getenv("LIVEKIT_API_SECRET")),
+            "has_mazed": bool(os.getenv("MAZED_API_KEY")),
+        }
+
+    async def start_voice_for_session(session_id, room_name):
+        livekit_url = os.getenv("LIVEKIT_URL", "")
+        if not (enable_live_voice and livekit_url and os.getenv("LIVEKIT_API_KEY")):
+            return None, False, "Voice credentials missing in backend."
+        old_host = live_hosts.pop(session_id, None)
+        if old_host:
+            await old_host.stop()
+        try:
+            user_token = mint_livekit_token(room_name, f"user-{session_id}", name="User")
+            tools = runner.build_tools(session_id)
+            host = LiveSessionHost(session_id, room_name, tools)
+            await host.start()
+            live_hosts[session_id] = host
+
+            async def _watch_closed():
+                if host.percept:
+                    await host.percept.wait_closed()
+                if live_hosts.get(session_id) is host:
+                    live_hosts.pop(session_id, None)
+                    await host.stop()
+
+            asyncio.create_task(_watch_closed())
+            return user_token, True, None
+        except Exception as exc:
+            return None, False, str(exc)
+
+    @app.post("/api/sessions")
+    async def create_session(req: CreateSessionRequest):
+        session = store.create_session(title=req.title)
+        session_id = session["id"]
+        room_name = session["room_name"]
+        livekit_url = os.getenv("LIVEKIT_URL", "")
+        user_token = None
+        voice_ready = False
+        voice_error = None
+
+        if req.connect_voice:
+            user_token, voice_ready, voice_error = await start_voice_for_session(session_id, room_name)
+
+        return {
+            "session": session,
+            "livekit_url": livekit_url,
+            "user_token": user_token,
+            "voice_ready": voice_ready,
+            "voice_error": voice_error,
+            "board": store.get_board(session_id),
+            "logs": store.list_logs(session_id),
+        }
+
+    @app.post("/api/sessions/{session_id}/voice")
+    async def attach_voice(session_id: str):
+        session = store.get_session(session_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found")
+        user_token, voice_ready, voice_error = await start_voice_for_session(
+            session_id, session["room_name"]
+        )
+        return {
+            "session": session,
+            "livekit_url": os.getenv("LIVEKIT_URL", ""),
+            "user_token": user_token,
+            "voice_ready": voice_ready,
+            "voice_error": voice_error,
+        }
+
+    @app.post("/api/sessions/{session_id}/stop")
+    async def stop_session(session_id: str):
+        host = live_hosts.pop(session_id, None)
+        if host:
+            await host.stop()
+        return {"stopped": True}
+
+    @app.get("/api/sessions/{session_id}")
+    async def get_session(session_id: str):
+        board = store.get_board(session_id)
+        if not board:
+            raise HTTPException(status_code=404, detail="Session not found")
+        return {"board": board, "logs": store.list_logs(session_id)}
+
+    @app.get("/api/sessions/{session_id}/logs")
+    async def get_logs(session_id: str):
+        if not store.get_session(session_id):
+            raise HTTPException(status_code=404, detail="Session not found")
+        return {"logs": store.list_logs(session_id)}
+
+    @app.get("/api/sessions/{session_id}/export", response_class=PlainTextResponse)
+    async def export_session(session_id: str):
+        try:
+            markdown = board_service.export_markdown(session_id)
+        except BoardError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return PlainTextResponse(
+            content=markdown,
+            headers={"Content-Disposition": f'attachment; filename="decision-summary-{session_id}.md"'},
+        )
+
+    @app.post("/api/sessions/{session_id}/tools/{tool_name}")
+    async def invoke_tool(session_id: str, tool_name: str, req: ToolCallRequest):
+        if not store.get_session(session_id):
+            raise HTTPException(status_code=404, detail="Session not found")
+        dispatch = {
+            "add_item": lambda: board_service.add_item(session_id, **req.args),
+            "update_item": lambda: board_service.update_item(session_id, **req.args),
+            "connect_items": lambda: board_service.connect_items(session_id, **req.args),
+            "strike_item": lambda: board_service.strike_item(session_id, **req.args),
+            "inspect_board": lambda: board_service.inspect_board(session_id),
+            "export_decision_markdown": lambda: {"markdown": board_service.export_markdown(session_id)},
+        }
+        if tool_name not in dispatch:
+            raise HTTPException(status_code=400, detail=f"Unknown tool: {tool_name}")
+        try:
+            result = await runner.run(session_id, tool_name, req.args, dispatch[tool_name])
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "result": result,
+            "board": store.get_board(session_id),
+            "logs": store.list_logs(session_id),
+        }
+
+    @app.websocket("/ws/{session_id}")
+    async def websocket_endpoint(ws: WebSocket, session_id: str):
+        board = store.get_board(session_id)
+        if not board:
+            await ws.close(code=4404)
+            return
+        await hub.connect(session_id, ws)
+        await ws.send_json(
+            {
+                "type": "board_sync",
+                "trigger": "connect",
+                "board": board,
+                "logs": store.list_logs(session_id),
+            }
+        )
+        try:
+            while True:
+                msg = await ws.receive_json()
+                if msg.get("type") == "selection_changed":
+                    store.set_selection(session_id, msg.get("selected_ids", []))
+        except WebSocketDisconnect:
+            pass
+        finally:
+            hub.disconnect(session_id, ws)
+
+    return app
+
+
+app = create_app()

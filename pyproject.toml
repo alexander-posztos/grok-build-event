@@ -3,9 +3,12 @@ name = "grok-build-event"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
+    "fastapi>=0.162.5",
+    "httpx>=0.29.0",
     "livekit-agents~=1.8",
     "livekit-plugins-mazed",
     "python-dotenv>=1.2.4",
+    "uvicorn[standard]>=0.54.0",
 ]
 
 [tool.uv.sources]
