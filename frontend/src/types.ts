@@ -67,6 +67,7 @@ export interface ToolLogEntry {
   tool_name: string;
   args: Record<string, unknown>;
   result_summary: string;
+  result?: Record<string, unknown>;
   is_error: boolean;
   latency_ms: number;
   created_at: number;

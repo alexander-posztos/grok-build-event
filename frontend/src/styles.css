@@ -54,6 +54,7 @@ body,
   justify-content: center;
   align-items: center;
   gap: 8px;
+  width: max-content;
   max-width: calc(100vw - 24px);
   padding: 7px 10px;
   background: var(--surface);
@@ -334,4 +335,108 @@ body,
   padding: 8px 12px;
   font-size: 13px;
   max-width: 420px;
+}
+
+.debug-logs {
+  background: white;
+  width: min(390px, calc(100vw - 28px));
+}
+
+.log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.log-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.log-filters .btn {
+  font-size: inherit;
+  padding: 5px 8px;
+}
+
+.log-filters [aria-pressed="true"]:enabled {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.log-filters label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  margin-right: auto;
+  accent-color: var(--accent);
+}
+
+.log-filters input {
+  margin: 0;
+}
+
+.log-row {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.log-row-head {
+  gap: 8px;
+  align-items: center;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.log-row time {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.log-row summary {
+  cursor: pointer;
+}
+
+.log-row summary .badge {
+  float: right;
+}
+
+.log-row summary .log-row-head {
+  margin: 3px 0;
+  font-weight: 400;
+}
+
+.log-row summary time {
+  margin-left: 0;
+}
+
+.log-row[open] summary {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+
+.log-row pre {
+  margin: 4px 0 8px;
+  background: #f8fafc;
+  padding: 8px;
+  white-space: pre-wrap;
+  border-radius: 6px;
+}
+
+@media (max-width: 720px) {
+  .control-rail {
+    width: calc(100vw - 24px);
+  }
+
+  .debug-logs {
+    bottom: 150px;
+  }
 }

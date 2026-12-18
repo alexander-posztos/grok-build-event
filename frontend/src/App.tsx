@@ -4,6 +4,8 @@ import "@excalidraw/excalidraw/index.css";
 import { buildSceneElements, extractSelectedBoardIds } from "./excalidrawBridge";
 import { LiveKitCall } from "./livekitCall";
 import type { ScreenShareSurface } from "./livekitCall";
+import { DebugLogs } from "./DebugLogs";
+import { displayDetail, HISTORY_LIMIT, mergeTools, type DebugEvent } from "./logEvents";
 import type { BoardState, ToolLogEntry } from "./types";
 
 type DrawerTab = "none" | "items" | "logs";
@@ -39,7 +41,7 @@ export default function App() {
   const [excalidrawAPI, setExcalidrawAPI] = useState<any>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [board, setBoard] = useState<BoardState | null>(null);
-  const [logs, setLogs] = useState<ToolLogEntry[]>([]);
+  const [events, setEvents] = useState<DebugEvent[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [callStatus, setCallStatus] = useState<"idle" | "connecting" | "connected" | "error">("idle");
   const [micEnabled, setMicEnabled] = useState(false);
@@ -69,21 +71,38 @@ export default function App() {
     if (hidden.length) setOffscreenIds((cur) => [...new Set([...cur, ...hidden])]);
   }, [board, excalidrawAPI, canvasReady]);
 
+  const eventId = useRef(0);
+  const record = useCallback((kind: "session" | "agent", message: string, error = false) => {
+    const event = { id: String(++eventId.current), time: Date.now() / 1000, kind, message, error };
+    setEvents(previous => [event, ...previous].slice(0, HISTORY_LIMIT));
+  }, []);
+
+  const receiveLogs = useCallback((logs: ToolLogEntry[] = []) => {
+    setEvents(previous => mergeTools(previous, logs));
+  }, []);
+
   const connectWebSocket = useCallback((sid: string) => {
     if (wsRef.current) {
       wsRef.current.close();
     }
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${proto}//${window.location.host}/ws/${sid}`);
+    ws.onopen = () => {
+      if (ws === wsRef.current) record("session", "Board connected");
+    };
+    ws.onclose = (event) => {
+      if (ws === wsRef.current) record("session", "Board disconnected", !event.wasClean);
+    };
     ws.onmessage = (event) => {
+      if (ws !== wsRef.current) return;
       const msg = JSON.parse(event.data);
       if (msg.type === "board_sync") {
         setBoard(msg.board);
-        setLogs(msg.logs || []);
+        receiveLogs(msg.logs);
       }
     };
     wsRef.current = ws;
-  }, []);
+  }, [receiveLogs, record]);
 
   const ensureSession = useCallback(
     async (connectVoice: boolean) => {
@@ -100,7 +119,7 @@ export default function App() {
       const sid = data.session.id as string;
       setSessionId(sid);
       setBoard(data.board);
-      setLogs(data.logs || []);
+      setEvents(mergeTools([], data.logs || []));
       connectWebSocket(sid);
       return data;
     },
@@ -134,6 +153,15 @@ export default function App() {
     }
   }, [exportMarkdown]);
 
+  useEffect(() => {
+    if (errorMsg) record("session", errorMsg, true);
+  }, [errorMsg, record]);
+
+  useEffect(() => {
+    if (callStatus === "connecting") record("session", "Connecting voice…");
+    if (callStatus === "connected") record("session", "Voice connected");
+  }, [callStatus, record]);
+
   const handleStartCall = async () => {
     let activeSid = sessionId;
     try {
@@ -158,10 +186,12 @@ export default function App() {
           setCallStatus(status);
           if (err) setErrorMsg(err);
           if (status === "idle" && activeSid) {
+            record("session", "Voice disconnected");
             fetch(`/api/sessions/${activeSid}/stop`, { method: "POST" }).catch(() => {});
           }
         },
         onScreenShareChange: setShareSurface,
+        onAgentMessage: text => record("agent", text),
         onMicChange: setMicEnabled,
       });
     } catch (err) {
@@ -234,7 +264,7 @@ export default function App() {
     if (res.ok) {
       const data = await res.json();
       setBoard(data.board);
-      setLogs(data.logs || []);
+      receiveLogs(data.logs);
     }
   };
 
@@ -249,7 +279,7 @@ export default function App() {
     if (res.ok) {
       const data = await res.json();
       setBoard(data.board);
-      setLogs(data.logs || []);
+      receiveLogs(data.logs);
     }
   };
 
@@ -296,7 +326,7 @@ export default function App() {
       status: "settled",
     });
     setBoard(last.board);
-    setLogs(last.logs || []);
+    receiveLogs(last.logs);
     setDrawer("items");
     setTimeout(() => {
       excalidrawAPI?.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.85 });
@@ -404,9 +434,10 @@ export default function App() {
 
         <button
           className={`btn ${drawer === "logs" ? "btn-active" : ""}`}
+          aria-expanded={drawer === "logs"}
           onClick={() => setDrawer(drawer === "logs" ? "none" : "logs")}
         >
-          Audit ({logs.length})
+          Debug logs ({events.length})
         </button>
 
         <button className="btn" onClick={handleExport} disabled={!sessionId}>
@@ -478,31 +509,7 @@ export default function App() {
         </aside>
       )}
 
-      {drawer === "logs" && (
-        <aside className="side-drawer" aria-label="Tool audit log">
-          <div className="drawer-header">
-            <span>Tool Audit &amp; Latency</span>
-            <button className="btn" onClick={() => setDrawer("none")}>
-              Close
-            </button>
-          </div>
-          <div className="drawer-body">
-            {logs.length === 0 ? (
-              <span className="item-meta">No tool calls recorded yet.</span>
-            ) : (
-              logs.map((entry) => (
-                <div className="log-row" key={entry.id}>
-                  <div className="log-row-head">
-                    <span>{entry.tool_name}</span>
-                    <span>{entry.latency_ms.toFixed(1)} ms</span>
-                  </div>
-                  <div className="item-meta">{entry.result_summary}</div>
-                </div>
-              ))
-            )}
-          </div>
-        </aside>
-      )}
+      <DebugLogs key={sessionId} open={drawer === "logs"} events={events} onClose={() => setDrawer("none")} />
 
       {exportMarkdown !== null && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Export decision summary">
@@ -529,7 +536,7 @@ export default function App() {
 
       {errorMsg && (
         <div className="toast-error" role="alert">
-          {errorMsg}
+          {displayDetail(errorMsg)}
         </div>
       )}
     </div>

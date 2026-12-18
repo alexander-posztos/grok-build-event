@@ -5,6 +5,7 @@ export type ScreenShareSurface = "monitor" | "window" | "browser" | "unknown";
 export interface CallCallbacks {
   onStatusChange: (status: "idle" | "connecting" | "connected" | "error", error?: string) => void;
   onScreenShareChange: (surface: ScreenShareSurface | null) => void;
+  onAgentMessage: (text: string) => void;
   onMicChange: (enabled: boolean) => void;
 }
 
@@ -17,6 +18,13 @@ export class LiveKitCall {
     cb.onStatusChange("connecting");
     const room = new Room({ adaptiveStream: true, dynacast: true });
     this.room = room;
+
+    room.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
+      if (this.room !== room || !participant?.identity.startsWith("percept-1-")) return;
+      for (const segment of segments) {
+        if (segment.final && segment.text.trim()) cb.onAgentMessage(segment.text);
+      }
+    });
 
     room.on(RoomEvent.TrackSubscribed, (track) => {
       if (track.kind === Track.Kind.Audio) {
