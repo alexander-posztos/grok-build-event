@@ -49,3 +49,17 @@ test("redacts CLI flags, environment assignments, and credentials separated by w
   ]) assert.doesNotMatch(displayDetail(value), /private/);
   assert.equal(displayDetail("Voice credentials missing in backend."), "Voice credentials missing in backend.");
 });
+
+test("only final transcripts from the local user and Percept reach the recording", async () => {
+  const { forwardTranscripts } = await import("../src/livekitCall.ts");
+  const received = [];
+  const segments = [
+    { id: "1", text: "half", final: false },
+    { id: "1", text: "complete", final: true },
+    { id: "2", text: "  ", final: true },
+  ];
+  for (const identity of ["user-42", "percept-1-123", "host-42", "user-99", undefined]) {
+    forwardTranscripts(segments, identity, "user-42", (...args) => received.push(args));
+  }
+  assert.deepEqual(received, [["user", "complete", "1"], ["agent", "complete", "1"]]);
+});

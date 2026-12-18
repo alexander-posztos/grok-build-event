@@ -31,8 +31,20 @@ export function screenShareFailureMessage(err: unknown, autoPrompt = false): str
 export interface CallCallbacks {
   onStatusChange: (status: "idle" | "connecting" | "connected" | "error", error?: string) => void;
   onScreenShareChange: (surface: ScreenShareSurface | null) => void;
-  onAgentMessage: (text: string) => void;
+  onTranscript: (speaker: "agent" | "user", text: string, segmentId: string) => void;
   onMicChange: (enabled: boolean) => void;
+}
+
+export function forwardTranscripts(
+  segments: { id: string; text: string; final: boolean }[],
+  identity: string | undefined, local: string, receive: CallCallbacks["onTranscript"],
+) {
+  if (!identity) return;
+  const speaker = identity === local ? "user" : identity.startsWith("percept-1-") ? "agent" : null;
+  if (!speaker) return;
+  for (const segment of segments) {
+    if (segment.final && segment.text.trim()) receive(speaker, segment.text, segment.id);
+  }
 }
 
 // LiveKit publishes and unpublishes tracks even when sharing stops via browser controls.
@@ -48,10 +60,8 @@ export class LiveKitCall {
     this.room = room;
 
     room.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
-      if (this.room !== room || !participant?.identity.startsWith("percept-1-")) return;
-      for (const segment of segments) {
-        if (segment.final && segment.text.trim()) cb.onAgentMessage(segment.text);
-      }
+      if (this.room !== room) return;
+      forwardTranscripts(segments, participant?.identity, room.localParticipant.identity, cb.onTranscript);
     });
 
     room.on(RoomEvent.TrackSubscribed, (track) => {

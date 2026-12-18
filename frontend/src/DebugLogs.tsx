@@ -3,7 +3,8 @@ import { displayDetail, filterEvents, type DebugEvent, type EventKind } from "./
 
 const categories = [
   ["tool", "Tool calls"],
-  ["agent", "Agent messages"],
+  ["agent", "Agent"],
+  ["user", "User"],
   ["session", "Session"],
 ] as const;
 
@@ -64,7 +65,7 @@ function LogRow({ event }: { event: DebugEvent }) {
     return (
       <div className="log-row">
         <div className="log-row-head">
-          {event.kind === "agent" ? "Agent" : "Session"}
+          {event.kind === "agent" ? "Agent" : event.kind === "user" ? "User" : "Session"}
           {error && <span className="badge badge-error">Error</span>}
           {time}
         </div>

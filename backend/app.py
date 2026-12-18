@@ -17,6 +17,7 @@ from backend.tool_errors import ToolFeedback
 from backend.board import BoardError, BoardService
 from backend.db import DEFAULT_DB_PATH, Store
 from backend.local_agent import LocalAgent
+from backend.recording import Recordings
 from backend.tools import TOOLS
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -112,11 +113,13 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
     store = Store(db_path=db_path)
     board_service = BoardService(store)
     hub = ConnectionHub()
+    recordings = Recordings(store)
     live_hosts = {}
 
     async def on_board_changed(session_id, entry, result, before):
         board = store.get_board(session_id)
         logs = store.list_logs(session_id)
+        recordings.record(session_id, "tool", tool={**entry, "result": result})
         # Send each full output once. Only summaries persist in the audit history.
         for log in logs:
             if log["id"] == entry["id"]:
@@ -171,6 +174,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.websocket("/ws/{session_id}/record")(recordings.connect)
     app.state.store = store
     app.state.board = board_service
     app.state.runner = runner
@@ -196,7 +200,10 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
         try:
             user_token = mint_livekit_token(room_name, f"user-{session_id}", name="User")
             tools = runner.build_tools(session_id)
-            host = LiveSessionHost(session_id, room_name, tools, board_service, feedback=ToolFeedback(runner, session_id, tools))
+            host = LiveSessionHost(
+                session_id, room_name, tools, board_service,
+                feedback=ToolFeedback(runner, session_id, tools), record=recordings.record,
+            )
             await host.start()
             live_hosts[session_id] = host
 
@@ -319,22 +326,14 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
         host = live_hosts.get(session_id)
         reacted = bool(host) and await host.react_to_gesture(gesture, item)
         verb = "Circled" if gesture == "circle" else "Struck through"
-        store.log_tool(
+        entry = store.log_tool(
             session_id,
             "gesture",
             {"gesture": gesture, "item_id": item["id"], "agent_reacts": reacted},
             f"{verb} {item['id']}: {item['title']}",
             0.0,
         )
-        await hub.broadcast(
-            session_id,
-            {
-                "type": "board_sync",
-                "trigger": "gesture",
-                "board": store.get_board(session_id),
-                "logs": store.list_logs(session_id),
-            },
-        )
+        await on_board_changed(session_id, entry, {"agent_reacts": reacted}, None)
 
     @app.websocket("/ws/{session_id}")
     async def websocket_endpoint(ws: WebSocket, session_id: str):
@@ -356,6 +355,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
                 msg = await ws.receive_json()
                 if msg.get("type") == "selection_changed":
                     store.set_selection(session_id, msg.get("selected_ids", []), msg.get("selected_edges", []))
+                    recordings.record(session_id, "selection", ids=msg.get("selected_ids", []), edges=msg.get("selected_edges", []))
                 elif msg.get("type") == "gesture":
                     await handle_gesture(session_id, msg.get("gesture"), msg.get("item_id"))
                 elif msg.get("type") == "layout_report":

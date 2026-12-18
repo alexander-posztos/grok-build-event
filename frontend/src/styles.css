@@ -58,8 +58,19 @@ body,
   }
 }
 
-/* Mobile Excalidraw has no top-right slot, so the debug button sits below the toolbar against the right edge. */
-.excalidraw--mobile .debug-toggle {
+.debug-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.excalidraw .record-toggle[aria-pressed="true"] {
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+/* Mobile Excalidraw has no top-right slot. */
+.excalidraw--mobile .debug-controls {
   position: absolute;
   top: calc(5rem - var(--editor-container-padding));
   right: 0;
@@ -495,6 +506,13 @@ body,
   bottom: 130px;
   max-width: min(420px, calc(100vw - 56px));
   box-shadow: var(--shadow);
+}
+
+.board-notice.saved {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+  overflow-wrap: anywhere;
 }
 
 .board-notice button {

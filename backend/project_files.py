@@ -9,7 +9,7 @@ from pathlib import Path
 from pi_ai.types import TextContent
 from pi_durable import create_registry, define_extension, define_tool
 
-SKIP = {"node_modules", "__pycache__", "dist", "build", "target", "vendor", "coverage", "scratchpad", "venv"}
+SKIP = {"logs", "node_modules", "__pycache__", "dist", "build", "target", "vendor", "coverage", "scratchpad", "venv"}
 SOURCE = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".go", ".rs", ".java", ".rb", ".css",
           ".html", ".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".sql", ".vue", ".svelte"}
 PRIVATE = re.compile(r"secret|credential|password|token|private.key|^id_rsa|^env\.|^auth\.json$", re.I)

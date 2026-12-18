@@ -9,6 +9,7 @@ import { ControlRail } from "./ControlRail";
 import { DebugLogs } from "./DebugLogs";
 import { displayDetail, HISTORY_LIMIT, mergeTools, type DebugEvent } from "./logEvents";
 import type { ToolLogEntry } from "./types";
+import { useRecording } from "./useRecording";
 import { useBoardSync } from "./useBoardSync";
 
 type DrawerTab = "none" | "items" | "logs";
@@ -41,11 +42,15 @@ export default function App() {
   const exportCloseRef = useRef<HTMLButtonElement | null>(null);
   const sharePromptingRef = useRef(false);
 
+  const { toggle, status: recording, sendEvent } = useRecording(
+    excalidrawAPI, { callStatus, micEnabled, paused, shareSurface }, setErrorMsg, setNotice,
+  );
   const eventId = useRef(0);
-  const record = useCallback((kind: "session" | "agent", message: string, error = false) => {
-    const event = { id: String(++eventId.current), time: Date.now() / 1000, kind, message, error };
+  const record = useCallback((kind: "session" | "agent" | "user", message: string, error = false, segmentId?: string) => {
+    const event = { id: String(++eventId.current), time: Date.now() / 1000, kind, message, error, segmentId };
+    sendEvent(event);
     setEvents(previous => [event, ...previous].slice(0, HISTORY_LIMIT));
-  }, []);
+  }, [sendEvent]);
 
   const receiveLogs = useCallback((logs: ToolLogEntry[] = []) => {
     setEvents(previous => mergeTools(previous, logs));
@@ -130,7 +135,7 @@ export default function App() {
           setShareSurface(surface);
           if (surface) setShareError(null);
         },
-        onAgentMessage: text => record("agent", text),
+        onTranscript: (speaker, text, id) => record(speaker, text, false, id),
         onMicChange: setMicEnabled,
       });
       await startScreenShare(true);
@@ -325,6 +330,7 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const recordingLabel = recording === "recording" ? "Stop recording" : "Record session";
   const items = board?.items || [];
   const selectedItem = selectedIds.length === 1 ? items.find((i) => i.id === selectedIds[0]) : null;
 
@@ -335,25 +341,42 @@ export default function App() {
           excalidrawAPI={(api) => setExcalidrawAPI(api)}
           onChange={handleBoardChange}
           renderTopRightUI={(_, { openSidebar }) => (
-            <button
-              type="button"
-              className={`sidebar-trigger debug-toggle${drawer === "logs" ? " active" : ""}`}
-              title="Debug logs"
-              aria-label="Debug logs"
-              aria-expanded={drawer === "logs"}
-              onKeyDown={event => { if (event.key === " ") event.stopPropagation(); }}
-              onClick={() => {
-                if (openSidebar) excalidrawAPI?.toggleSidebar({ name: openSidebar.name, force: false });
-                setDrawer(current => current === "logs" ? "none" : "logs");
-              }}
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 7V6a3 3 0 0 1 6 0v1M6 13H2m20 0h-4M7 9 4 7V5m13 4 3-2V5M7 17l-3 2v2m13-4 3 2v2" />
-                <rect x="6" y="7" width="12" height="14" rx="6" />
-                <path d="M12 13v8" />
-              </svg>
-            </button>
+            <div className="debug-controls">
+              <button
+                type="button"
+                className="sidebar-trigger record-toggle"
+                title={recordingLabel}
+                aria-label={recordingLabel}
+                aria-pressed={recording === "recording"}
+                disabled={!sessionId || !canvasReady || recording === "starting" || recording === "saving"}
+                onKeyDown={event => { if (event.key === " ") event.stopPropagation(); }}
+                onClick={() => sessionId && toggle(sessionId)}
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" fill="none" />
+                  {recording === "recording" ? <rect x="8" y="8" width="8" height="8" rx="1" /> : <circle cx="12" cy="12" r="5" />}
+                </svg>
+              </button>
+              <button
+                type="button"
+                className={`sidebar-trigger debug-toggle${drawer === "logs" ? " active" : ""}`}
+                title="Debug logs"
+                aria-label="Debug logs"
+                aria-expanded={drawer === "logs"}
+                onKeyDown={event => { if (event.key === " ") event.stopPropagation(); }}
+                onClick={() => {
+                  if (openSidebar) excalidrawAPI?.toggleSidebar({ name: openSidebar.name, force: false });
+                  setDrawer(current => current === "logs" ? "none" : "logs");
+                }}
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M9 7V6a3 3 0 0 1 6 0v1M6 13H2m20 0h-4M7 9 4 7V5m13 4 3-2V5M7 17l-3 2v2m13-4 3 2v2" />
+                  <rect x="6" y="7" width="12" height="14" rx="6" />
+                  <path d="M12 13v8" />
+                </svg>
+              </button>
+            </div>
           )}
           UIOptions={{
             canvasActions: {
@@ -490,7 +513,7 @@ export default function App() {
       )}
 
       {notice && !errorMsg && (
-        <div className="toast-error board-notice" role="status">
+        <div className={`toast-error board-notice${notice.startsWith("Saved to logs/") ? " saved" : ""}`} role="status">
           {notice}
           <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button>
         </div>

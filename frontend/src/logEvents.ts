@@ -1,6 +1,6 @@
 import type { ToolLogEntry } from "./types";
 
-export type EventKind = "tool" | "agent" | "session";
+export type EventKind = "tool" | "agent" | "user" | "session";
 
 export interface DebugEvent {
   id: string;
@@ -9,6 +9,7 @@ export interface DebugEvent {
   message: string;
   error: boolean;
   tool?: ToolLogEntry;
+  segmentId?: string;
 }
 
 export const HISTORY_LIMIT = 100;
