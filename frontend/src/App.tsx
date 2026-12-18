@@ -232,6 +232,8 @@ export default function App() {
 
   const handleBoardChange = useCallback(
     (elements: readonly any[], appState: any) => {
+      if (appState.openSidebar && drawer === "logs") setDrawer("none");
+
       // Excalidraw emits its first change after loading its initial scene.
       if (!canvasReady) setCanvasReady(true);
 
@@ -250,7 +252,7 @@ export default function App() {
         }
       }
     },
-    [canvasReady, offscreenIds],
+    [canvasReady, drawer, offscreenIds],
   );
 
   const sendCrossOut = async (itemId: string) => {
@@ -380,6 +382,27 @@ export default function App() {
         <Excalidraw
           excalidrawAPI={(api) => setExcalidrawAPI(api)}
           onChange={handleBoardChange}
+          renderTopRightUI={(_, { openSidebar }) => (
+            <button
+              type="button"
+              className={`sidebar-trigger debug-toggle${drawer === "logs" ? " active" : ""}`}
+              title="Debug logs"
+              aria-label="Debug logs"
+              aria-expanded={drawer === "logs"}
+              onKeyDown={event => { if (event.key === " ") event.stopPropagation(); }}
+              onClick={() => {
+                if (openSidebar) excalidrawAPI?.toggleSidebar({ name: openSidebar.name, force: false });
+                setDrawer(current => current === "logs" ? "none" : "logs");
+              }}
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 7V6a3 3 0 0 1 6 0v1M6 13H2m20 0h-4M7 9 4 7V5m13 4 3-2V5M7 17l-3 2v2m13-4 3 2v2" />
+                <rect x="6" y="7" width="12" height="14" rx="6" />
+                <path d="M12 13v8" />
+              </svg>
+            </button>
+          )}
           UIOptions={{
             canvasActions: {
               loadScene: false,
@@ -430,14 +453,6 @@ export default function App() {
           onClick={() => setDrawer(drawer === "items" ? "none" : "items")}
         >
           Board ({items.length})
-        </button>
-
-        <button
-          className={`btn ${drawer === "logs" ? "btn-active" : ""}`}
-          aria-expanded={drawer === "logs"}
-          onClick={() => setDrawer(drawer === "logs" ? "none" : "logs")}
-        >
-          Debug logs ({events.length})
         </button>
 
         <button className="btn" onClick={handleExport} disabled={!sessionId}>

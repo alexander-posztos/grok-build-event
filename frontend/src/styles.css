@@ -38,9 +38,25 @@ body,
   height: 100%;
 }
 
-.excalidraw .library-button,
-.excalidraw .App-toolbar-content .library-button {
-  display: none !important;
+@media (max-width: 820px) {
+  .excalidraw .App-menu_top {
+    column-gap: 0.625rem;
+  }
+
+  .excalidraw .default-sidebar-trigger .sidebar-trigger__label {
+    display: none;
+  }
+}
+
+/* Mobile Excalidraw puts Library below the toolbar against the right edge. */
+.excalidraw--mobile .debug-toggle {
+  position: absolute;
+  top: calc(5rem - var(--editor-container-padding));
+  right: calc(2.75rem - var(--editor-container-padding));
+}
+
+.app-shell:has(.excalidraw--mobile) .debug-logs {
+  top: 7.75rem;
 }
 
 .control-rail {
