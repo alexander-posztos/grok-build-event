@@ -1,4 +1,5 @@
 import { layoutText } from "../cardLayout";
+import { THEME } from "../theme";
 import type { BoardItem } from "../types";
 import { ICON, PAD, iconElements, outline, statusStyle, textElements, type SceneContext } from "./shared";
 
@@ -22,8 +23,7 @@ export default function diamond(item: BoardItem, ctx: SceneContext) {
     width: w,
     height: h,
     backgroundColor: statusStyle(item).backgroundColor,
-    fillStyle: "solid",
-    roughness: 1,
+    fillStyle: THEME.fillStyle,
     roundness: null,
     groupIds,
     ...outline(item),

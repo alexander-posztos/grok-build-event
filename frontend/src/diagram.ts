@@ -1,4 +1,4 @@
-import { SKETCH_STROKE } from "./sketch.ts";
+import { THEME } from "./theme.ts";
 import type { BoardItem } from "./types";
 
 type Skeleton = Record<string, any>;
@@ -39,8 +39,14 @@ async function parse(source: string): Promise<ParsedDiagram> {
     const { elements } = await parseMermaidToExcalidraw(source);
     // The converter falls back to an embedded picture for types it cannot draw as shapes.
     if (elements.some((el) => el.type === "image")) throw new Error("This diagram type cannot be drawn as shapes.");
-    const box = elementBounds(convertToExcalidrawElements(structuredClone(elements) as any) as any);
-    const skeletons = elements.map((el: Skeleton) => ({ ...el, x: el.x - box.x, y: el.y - box.y }));
+    // The theme's font goes on before measuring, since it sets the size of every text.
+    const themed = elements.map((el: Skeleton) => ({
+      ...el,
+      ...(el.type === "text" ? { fontFamily: THEME.fontFamily } : {}),
+      ...(el.label ? { label: { ...el.label, fontFamily: THEME.fontFamily } } : {}),
+    }));
+    const box = elementBounds(convertToExcalidrawElements(structuredClone(themed) as any) as any);
+    const skeletons = themed.map((el: Skeleton) => ({ ...el, x: el.x - box.x, y: el.y - box.y }));
     return { skeletons, w: box.w, h: box.h };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
@@ -65,9 +71,10 @@ export function elementBounds(elements: readonly Skeleton[]) {
   return minX === Infinity ? { x: 0, y: 0, w: 0, h: 0 } : { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
 }
 
-// The diagram's skeletons with their top-left corner at (x, y), drawn in the sketch stroke colour
-// and tagged with the item. Element ids are the item id and the element's index, since the
-// converter gives parallel edges the same id. Arrows stay bound to their nodes by the node's new id.
+// The diagram's skeletons with their top-left corner at (x, y), drawn in the theme's ink, line
+// style and rounded boxes (parse already set its font), and tagged with the item. Element ids
+// are the item id and the element's index, since the converter gives parallel edges the same id.
+// Arrows stay bound to their nodes by the node's new id.
 export function diagramSkeletons(item: BoardItem, diagram: { skeletons: Skeleton[] }, x: number, y: number) {
   const id = (ref: string | number) => `diagram-${item.id}-${ref}`;
   const nodes = new Map<string, string>();
@@ -81,11 +88,15 @@ export function diagramSkeletons(item: BoardItem, diagram: { skeletons: Skeleton
     id: id(i),
     x: el.x + x,
     y: el.y + y,
-    strokeColor: SKETCH_STROKE,
+    strokeColor: THEME.ink,
+    roughness: THEME.roughness,
+    strokeWidth: el.type === "arrow" || el.type === "line" ? THEME.thinStrokeWidth : THEME.strokeWidth,
+    fillStyle: THEME.fillStyle,
+    ...(el.type === "rectangle" ? { roundness: THEME.roundness } : {}),
     groupIds: (el.groupIds ?? []).map(id),
     start: end(el.start),
     end: end(el.end),
-    ...(el.label ? { label: { ...el.label, strokeColor: SKETCH_STROKE, groupIds: (el.label.groupIds ?? []).map(id) } } : {}),
+    ...(el.label ? { label: { ...el.label, strokeColor: THEME.ink, groupIds: (el.label.groupIds ?? []).map(id) } } : {}),
     customData,
   }));
 }

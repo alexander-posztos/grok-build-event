@@ -1,6 +1,5 @@
+import { THEME } from "./theme.ts";
 import type { BoardItem, SketchShape } from "./types";
-
-export const SKETCH_STROKE = "#1e293b";
 
 // Local-coordinate bounding box of a sketch's shapes.
 export function shapeBounds(shapes: SketchShape[]) {
@@ -49,9 +48,14 @@ export function sketchSkeletons(item: BoardItem, ox: number, oy: number, bounds 
 
   item.shapes.forEach((s, i) => {
     const id = `sketch-${item.id}-${i}`;
-    const base = { id, customData, strokeColor: SKETCH_STROKE, strokeWidth: 1.5 };
+    // Shapes stay unfilled like the user's own, so one drawn over another never hides it.
+    const base = {
+      id, customData, strokeColor: THEME.ink, strokeWidth: THEME.strokeWidth, roughness: THEME.roughness,
+      fillStyle: THEME.fillStyle, backgroundColor: "transparent",
+    };
+    const font = { fontFamily: THEME.fontFamily };
     if (s.type === "text") {
-      out.push({ ...base, type: "text", x: ox + s.x, y: oy + s.y, text: s.text, fontSize: 15, fontFamily: 2 });
+      out.push({ ...base, ...font, type: "text", x: ox + s.x, y: oy + s.y, text: s.text, fontSize: 15 });
       return;
     }
     const name = s.label?.trim();
@@ -59,8 +63,9 @@ export function sketchSkeletons(item: BoardItem, ox: number, oy: number, bounds 
     if ("x1" in s) {
       out.push({
         ...base, type: s.type, x: ox + s.x1, y: oy + s.y1,
+        ...(s.type === "arrow" ? { strokeWidth: THEME.thinStrokeWidth } : {}),
         points: [[0, 0], [s.x2 - s.x1, s.y2 - s.y1]],
-        ...(label && s.type === "arrow" ? { label: { text: label, fontSize: 13 } } : {}),
+        ...(label && s.type === "arrow" ? { label: { ...font, text: label, fontSize: 13 } } : {}),
       });
       return;
     }
@@ -70,7 +75,7 @@ export function sketchSkeletons(item: BoardItem, ox: number, oy: number, bounds 
     if (s.type === "cylinder" || (s.type === "rectangle" && !s.show_label && name?.toLowerCase() === "cylinder")) {
       // A full top rim and a continuous outline with a half-ellipse at the base.
       const rim = Math.min(height / 5, width / 7);
-      const group = { ...base, groupIds: [id + "-group"], roughness: 0 };
+      const group = { ...base, groupIds: [id + "-group"] };
       const arc = Array.from({ length: 25 }, (_, j) => {
         const angle = j * Math.PI / 24;
         return [width * (1 - Math.cos(angle)) / 2, height - 2 * rim + rim * Math.sin(angle)];
@@ -80,14 +85,15 @@ export function sketchSkeletons(item: BoardItem, ox: number, oy: number, bounds 
         { ...group, id: id + "-body", type: "line", x, y: y + rim, points: [[0, 0], ...arc, [width, 0]] },
       );
       if (label) out.push({
-        ...group, id: id + "-label", type: "text", text: label, fontSize: 14,
+        ...group, ...font, id: id + "-label", type: "text", text: label, fontSize: 14,
         textAlign: "center", x: x + width / 2, y: y + (height + rim) / 2 - 9,
       });
       return;
     }
     out.push({
-      ...base, type: s.type, x, y, width, height, backgroundColor: "transparent", roughness: 1,
-      ...(label ? { label: { text: label, fontSize: 14 } } : {}),
+      ...base, type: s.type, x, y, width, height,
+      ...(s.type === "rectangle" ? { roundness: THEME.roundness } : {}),
+      ...(label ? { label: { ...font, text: label, fontSize: 14 } } : {}),
     });
   });
   return out;

@@ -11,6 +11,7 @@ import { displayDetail, HISTORY_LIMIT, mergeTools, type DebugEvent } from "./log
 import type { ToolLogEntry } from "./types";
 import { useRecording } from "./useRecording";
 import { useBoardSync } from "./useBoardSync";
+import { THEME_APP_STATE } from "./theme";
 
 type DrawerTab = "none" | "items" | "logs";
 
@@ -338,6 +339,7 @@ export default function App() {
     <div className="app-shell">
       <div className="canvas-wrap">
         <Excalidraw
+          initialData={{ appState: THEME_APP_STATE }}
           excalidrawAPI={(api) => setExcalidrawAPI(api)}
           onChange={handleBoardChange}
           renderTopRightUI={(_, { openSidebar }) => (

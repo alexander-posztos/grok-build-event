@@ -1,5 +1,6 @@
 import type { BoardItem } from "./types";
 import { isShapeCaption } from "./sketch";
+import { THEME } from "./theme";
 
 const measure = document.createElement("canvas").getContext("2d")!;
 
@@ -55,17 +56,17 @@ export function layoutText(item: BoardItem, inner: number) {
   }
 
   const shape = ["ellipse", "rectangle", "diamond"].includes(item.kind);
-  if (!shape || !isShapeCaption(item.title)) add(item.title, 19, "#0f172a", 0);
-  add(item.body, 15, "#1e293b", blocks.length ? 8 : 0, item.kind === "bullet_list");
+  if (!shape || !isShapeCaption(item.title)) add(item.title, 19, THEME.ink, 0);
+  add(item.body, 15, THEME.ink, blocks.length ? 8 : 0, item.kind === "bullet_list");
   if (item.recommendation) {
-    add("RECOMMENDATION", 12, "#475569", 14);
-    add(item.recommendation, 15, "#0f172a", 3);
+    add("RECOMMENDATION", 12, THEME.inkMuted, 14);
+    add(item.recommendation, 15, THEME.ink, 3);
   }
   if (item.flip_condition) {
-    add("RECONSIDER IF", 12, "#475569", 12);
-    add(item.flip_condition, 15, "#1e293b", 3);
+    add("RECONSIDER IF", 12, THEME.inkMuted, 12);
+    add(item.flip_condition, 15, THEME.ink, 3);
   }
-  add(item.flag_reason, 15, "#9a3412", 12);
+  add(item.flag_reason, 15, THEME.inkWarn, 12);
 
   return { height: y, width: Math.max(0, ...blocks.map(block => block.width)), blocks };
 }

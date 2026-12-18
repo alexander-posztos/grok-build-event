@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { sketchSkeletons } from "../src/sketch.ts";
+import { THEME } from "../src/theme.ts";
 
 const box = { x: 100, y: 100, width: 100, height: 100 };
 const sketch = (shapes, title = "Two Circles") => sketchSkeletons({ id: "n1", title, shapes }, 80, 90);
@@ -41,4 +42,20 @@ test("cylinders have a grouped rim and curved bottom, including the recorded pla
   assert.deepEqual(body.points.at(-1), [box.width, 0]);
   assert.equal(Math.max(...body.points.map(p => p[1])) + body.y, 90 + box.height);
   assert.equal(sketch([{ ...box, type: "rectangle", label: "Cylinder", show_label: true }])[0].type, "rectangle");
+});
+
+test("every sketch element, cylinders and labels included, takes the theme's line style and font", () => {
+  const elements = sketch([
+    { ...box, type: "cylinder", label: "DB" },
+    { ...box, type: "rectangle", label: "API" },
+    { type: "arrow", x1: 0, y1: 0, x2: 50, y2: 0, label: "calls" },
+    { x: 100, y: 210, type: "text", text: "Note" },
+  ]);
+  assert.ok(elements.every(e => e.roughness === THEME.roughness));
+  const fonts = elements.flatMap(e => [e.type === "text" ? e : null, e.label]).filter(Boolean);
+  assert.equal(fonts.length, 4);
+  assert.ok(fonts.every(t => t.fontFamily === THEME.fontFamily));
+  const arrow = elements.find(e => e.type === "arrow");
+  assert.equal(arrow.strokeWidth, THEME.thinStrokeWidth);
+  assert.ok(elements.filter(e => e !== arrow).every(e => e.strokeWidth === THEME.strokeWidth));
 });

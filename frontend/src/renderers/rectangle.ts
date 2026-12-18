@@ -1,4 +1,5 @@
 import { layoutText } from "../cardLayout";
+import { THEME } from "../theme";
 import type { BoardItem } from "../types";
 import { CARD_W, ICON, ICON_GAP, PAD, iconElements, outline, statusStyle, textElements, type SceneContext } from "./shared";
 
@@ -18,9 +19,8 @@ export default function rectangle(item: BoardItem, ctx: SceneContext) {
     width: w,
     height: h,
     backgroundColor: statusStyle(item).backgroundColor,
-    fillStyle: "solid",
-    roughness: 1,
-    roundness: { type: 3 },
+    fillStyle: THEME.fillStyle,
+    roundness: THEME.roundness,
     groupIds,
     ...outline(item),
   });

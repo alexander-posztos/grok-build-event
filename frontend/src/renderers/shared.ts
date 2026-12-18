@@ -1,6 +1,7 @@
 import { getCommonBounds } from "@excalidraw/excalidraw";
 import { anchor, facingSides } from "../arrowRouting";
 import { iconSkeletons, type IconName } from "../itemIcons";
+import { PALETTE, THEME } from "../theme";
 import type { BoardItem, ItemStatus } from "../types";
 
 // What a renderer in this folder gets for one item. buildSceneElements makes one per item.
@@ -28,6 +29,8 @@ export type SceneContext = {
 // that follow other items (lines between two items, frames).
 export type Renderer = (item: BoardItem, ctx: SceneContext) => void | (() => void);
 
+// Each status's colors. Assumed items read as tentative and flagged ones as a warning,
+// so both are dashed.
 export const STATUS_STYLE: Record<
   ItemStatus,
   {
@@ -37,30 +40,10 @@ export const STATUS_STYLE: Record<
     opacity: number;
   }
 > = {
-  assumed: {
-    strokeColor: "#94a3b8",
-    backgroundColor: "#f8fafc",
-    strokeStyle: "dashed",
-    opacity: 85,
-  },
-  open: {
-    strokeColor: "#d97706",
-    backgroundColor: "#fef3c7",
-    strokeStyle: "solid",
-    opacity: 100,
-  },
-  settled: {
-    strokeColor: "#059669",
-    backgroundColor: "#ecfdf5",
-    strokeStyle: "solid",
-    opacity: 100,
-  },
-  flagged: {
-    strokeColor: "#ea580c",
-    backgroundColor: "#ffedd5",
-    strokeStyle: "dashed",
-    opacity: 100,
-  },
+  assumed: { strokeColor: PALETTE.slate.stroke, backgroundColor: PALETTE.slate.fill, strokeStyle: "dashed", opacity: 85 },
+  open: { strokeColor: PALETTE.amber.stroke, backgroundColor: PALETTE.amber.fill, strokeStyle: "solid", opacity: 100 },
+  settled: { strokeColor: PALETTE.green.stroke, backgroundColor: PALETTE.green.fill, strokeStyle: "solid", opacity: 100 },
+  flagged: { strokeColor: PALETTE.orange.stroke, backgroundColor: PALETTE.orange.fill, strokeStyle: "dashed", opacity: 100 },
 };
 
 export const statusStyle = (item: BoardItem) => STATUS_STYLE[item.status] ?? STATUS_STYLE.assumed;
@@ -96,13 +79,14 @@ export function frameBox(members: (Box | undefined)[]): Box | undefined {
   };
 }
 
-// The outline style of a shape item. Open and flagged items draw a heavier line.
-export function outline(item: BoardItem, thin = 1.5) {
+// The outline of an item in its status colors, in the theme's line style.
+export function outline(item: BoardItem, strokeWidth: number = THEME.strokeWidth) {
   const style = statusStyle(item);
   return {
     strokeColor: style.strokeColor,
     strokeStyle: style.strokeStyle,
-    strokeWidth: item.status === "open" || item.status === "flagged" ? 2.5 : thin,
+    strokeWidth,
+    roughness: THEME.roughness,
     opacity: style.opacity,
     customData: { boardItemId: item.id },
   };
@@ -114,7 +98,7 @@ export const ICON_GAP = 14;
 
 // The icon's elements with their top-left corner at (x, y), grouped with the item.
 export function iconElements(item: BoardItem, icon: IconName, x: number, y: number, groupIds: string[]) {
-  return iconSkeletons(icon, item.title, x, y, "#334155", `icon-${item.id}`, {
+  return iconSkeletons(icon, item.title, x, y, THEME.inkMuted, `icon-${item.id}`, {
     groupIds,
     opacity: statusStyle(item).opacity,
     customData: { boardItemId: item.id },
@@ -139,7 +123,7 @@ export function textElements(
     ...block,
     ...extra(i),
     textAlign: centered ? "center" : "left",
-    fontFamily: 2,
+    fontFamily: THEME.fontFamily,
     lineHeight: 1.3,
     opacity: statusStyle(item).opacity,
     groupIds,

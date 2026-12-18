@@ -1,4 +1,5 @@
 import { layoutText } from "../cardLayout";
+import { PALETTE, THEME } from "../theme";
 import type { BoardItem } from "../types";
 import { CARD_W, ICON, ICON_GAP, PAD, iconElements, outline, statusStyle, textElements, type SceneContext } from "./shared";
 
@@ -19,13 +20,12 @@ export default function note(item: BoardItem, ctx: SceneContext) {
     y,
     width: w,
     height: h,
-    backgroundColor: sticky ? "#fffbeb" : statusStyle(item).backgroundColor,
-    fillStyle: "solid",
-    roughness: 1,
-    roundness: null,
+    backgroundColor: sticky ? PALETTE.yellow.fill : statusStyle(item).backgroundColor,
+    fillStyle: THEME.fillStyle,
+    roundness: THEME.roundness,
     groupIds,
-    ...outline(item, 1),
-    ...(sticky ? { strokeColor: "#fcd34d", strokeStyle: "solid" } : {}),
+    ...outline(item),
+    ...(sticky ? { strokeColor: PALETTE.yellow.stroke, strokeStyle: "solid" } : {}),
   });
   if (item.icon) ctx.skeletons.push(...iconElements(item, item.icon, x + PAD, y + (h - ICON) / 2, groupIds));
   ctx.skeletons.push(

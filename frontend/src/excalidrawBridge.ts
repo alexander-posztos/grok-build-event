@@ -4,6 +4,7 @@ import { convertToExcalidrawElements, restoreElements } from "@excalidraw/excali
 import { arrowEnds, arrowPoints, circlePoints, densify, pointBounds, underlinePoints, type Point } from "./freehand";
 import { roundCorners, routeArrows } from "./arrowRouting";
 import type { BoardEdge, BoardItem, BoardStroke } from "./types";
+import { PALETTE, THEME } from "./theme";
 import { CARD_H, CARD_W, GAP_X, GAP_Y, frameBox, type Box, type Renderer, type SceneContext } from "./renderers/shared";
 
 // One renderer per item kind, found by file name: renderers/<kind>.ts. Kinds without one
@@ -101,7 +102,8 @@ function strokeElements(
       simulatePressure: true,
       strokeColor: stroke.color,
       backgroundColor: "transparent",
-      strokeWidth: 1,
+      strokeWidth: THEME.strokeWidth,
+      roughness: THEME.roughness,
       groupIds,
       customData,
     });
@@ -111,6 +113,7 @@ function strokeElements(
         id: `${id}-label`,
         text: stroke.label,
         fontSize: 18,
+        fontFamily: THEME.fontFamily,
         strokeColor: stroke.color,
         groupIds,
         customData,
@@ -307,11 +310,12 @@ export function buildSceneElements(
       x,
       y,
       points: roundCorners(route).map(([px, py]) => [px - x, py - y]),
-      strokeColor: edge.is_dependency ? "#64748b" : "#94a3b8",
+      strokeColor: edge.is_dependency ? THEME.edge : PALETTE.slate.stroke,
       strokeStyle: edge.is_dependency ? "solid" : "dashed",
-      strokeWidth: 1.5,
+      strokeWidth: THEME.thinStrokeWidth,
+      roughness: THEME.roughness,
       customData: { boardEdgeId: edge.id, from: edge.from_id, to: edge.to_id },
-      ...(edge.label ? { label: { text: edge.label, fontSize: 12 } } : {}),
+      ...(edge.label ? { label: { text: edge.label, fontSize: 12, fontFamily: THEME.fontFamily } } : {}),
     });
   }
 

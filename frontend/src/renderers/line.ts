@@ -1,3 +1,4 @@
+import { THEME } from "../theme";
 import type { BoardItem } from "../types";
 import { CARD_W, connector, outline, type SceneContext } from "./shared";
 
@@ -17,7 +18,7 @@ export default function line(item: BoardItem, ctx: SceneContext) {
           [0, 0],
           [c.dx, c.dy],
         ],
-        ...outline(item),
+        ...outline(item, THEME.thinStrokeWidth),
       });
       ctx.placed.set(item.id, {
         x: Math.min(c.x, c.x + c.dx),
@@ -38,6 +39,6 @@ export default function line(item: BoardItem, ctx: SceneContext) {
       [0, 0],
       [CARD_W, 0],
     ],
-    ...outline(item),
+    ...outline(item, THEME.thinStrokeWidth),
   });
 }

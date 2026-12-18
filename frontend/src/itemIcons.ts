@@ -2,6 +2,8 @@
 // field names one of the built-in ones (VALID_ICONS in backend/board.py). Options without one
 // get iconFor's pick from their name, so two choices read apart at a glance.
 
+import { THEME } from "./theme.ts";
+
 export type IconName =
   | "database" | "server" | "user" | "cloud" | "browser" | "mobile" | "check"
   | "warning" | "lock" | "api" | "queue" | "clock" | "gear" | "doc"
@@ -159,7 +161,9 @@ export function iconSkeletons(
   idPrefix: string,
   base: Record<string, unknown>,
 ) {
-  const style = { ...base, strokeColor: color, strokeWidth: 1.5, roughness: 1, backgroundColor: "transparent" };
+  const style = {
+    ...base, strokeColor: color, strokeWidth: THEME.thinStrokeWidth, roughness: THEME.roughness, backgroundColor: "transparent",
+  };
   return parts(icon, name).map((part, i): Record<string, unknown> => {
     const id = `${idPrefix}-${i}`;
     if ("box" in part) {
@@ -171,8 +175,8 @@ export function iconSkeletons(
         y: y + part.y,
         width: part.w,
         height: part.h,
-        roundness: part.round ? { type: 3 } : null,
-        ...(part.fill ? { backgroundColor: color, fillStyle: "solid" } : {}),
+        roundness: part.round ? THEME.roundness : null,
+        ...(part.fill ? { backgroundColor: color, fillStyle: THEME.fillStyle } : {}),
       };
     }
     if ("path" in part) {
@@ -192,7 +196,7 @@ export function iconSkeletons(
       type: "text",
       text: part.text,
       fontSize: part.size,
-      fontFamily: 2,
+      fontFamily: THEME.fontFamily,
       textAlign: "center",
       x: x + part.x,
       y: y + part.y,
