@@ -84,7 +84,9 @@ def build(runner, session_id):
         color: str = "",
         label: str = "",
     ) -> dict:
-        """Draw a hand-drawn stroke on the whiteboard.
+        """Draw a hand-drawn stroke on the whiteboard. Use this often while talking
+        whenever you refer to an existing item, highlight a risk or bottleneck, or
+        emphasize a key choice so the board feels alive and hand-annotated.
 
         To mark an item, set gesture to circle, underline, or pointer_arrow
         and target_id to its real id (n1, n2, ...) returned by an earlier
