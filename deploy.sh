@@ -45,7 +45,6 @@ out = Path(sys.argv[2])
 full_sha = sys.argv[3]
 build_time = sys.argv[4]
 
-keys = ("MAZED_API_KEY", "LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
 env = {}
 for candidate in (root / ".env.local", root / ".secrets" / ".env.local"):
     if not candidate.is_file():
@@ -57,7 +56,7 @@ for candidate in (root / ".env.local", root / ".secrets" / ".env.local"):
         k, v = line.split("=", 1)
         k = k.strip()
         v = v.strip().strip('"').strip("'")
-        if k in keys and v:
+        if k and v:
             env[k] = v
 
 env["GIT_COMMIT"] = full_sha
