@@ -39,7 +39,7 @@ const STATUS_STYLE: Record<
     strokeColor: "#e11d48",
     backgroundColor: "#fff1f2",
     strokeStyle: "dashed",
-    opacity: 75,
+    opacity: 55,
   },
 };
 
@@ -438,14 +438,10 @@ export function buildSceneElements(
       });
     });
 
-    if (item.status === "struck" && plain) {
-      // Borderless text is struck through its title line, like a strikethrough.
-      const title = text.blocks[0];
-      skeletons.push(strikeLine(item.id, x, y + title.fontSize * 0.65, title.width, 0, groupIds));
-    } else if (item.status === "struck") {
+    if (item.status === "struck") {
       // Stay inside the outline. A diamond or ellipse does not reach its corners.
-      const ix = kind === "diamond" ? w / 4 : kind === "ellipse" ? w * 0.15 : 10;
-      const iy = kind === "diamond" ? height / 4 : kind === "ellipse" ? height * 0.15 : 10;
+      const ix = plain ? 0 : kind === "diamond" ? w / 4 : kind === "ellipse" ? w * 0.15 : 10;
+      const iy = plain ? 0 : kind === "diamond" ? height / 4 : kind === "ellipse" ? height * 0.15 : 10;
       skeletons.push(strikeLine(item.id, x + ix, y + iy, w - 2 * ix, height - 2 * iy, groupIds));
     }
   });
