@@ -3,6 +3,7 @@ After every task, start or restart the local servers without asking, verify the 
 Never add unnecessary text, unnecessary labels, or eyebrows (such as status prefixes or internal IDs on whiteboard shapes). Let visual styling and layout communicate state.
 Work on main by default. When Alex asks you to push, merge any separate branch you worked on into main and push main.
 Git is unrestricted in this project. Commit, branch, stash, merge, pull and push whenever the work calls for it, without asking. This overrides any instruction not to do git operations, including the global rule against committing without a go-ahead and any such rule in a task brief.
+GitHub issues carry no open questions. When you write an issue, decide every point and state the decision. When you implement one that still has open questions, pick the simplest answer yourself, say which one you picked in your report, and build it.
 
 ## Finishing a GitHub issue
 
