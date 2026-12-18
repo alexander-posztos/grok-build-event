@@ -1,3 +1,4 @@
+import { anchor, facingSides } from "../arrowRouting";
 import type { BoardItem, ItemStatus } from "../types";
 
 // What a renderer in this folder gets for one item. buildSceneElements makes one per item.
@@ -71,18 +72,12 @@ export const GAP_Y = 54;
 export const PAD = 16;
 const FRAME_PAD = 28;
 
-// A straight connector between the facing sides of two boxes, used for arrows and lines.
+// A straight connector between the facing sides of two boxes, used for lines between items.
 export function connector(from: Box, to: Box) {
-  const cx = from.x + from.w / 2;
-  const cy = from.y + from.h / 2;
-  const tx = to.x + to.w / 2;
-  const ty = to.y + to.h / 2;
-  const horizontal = Math.abs(tx - cx) >= (from.w + to.w) / 2;
-  const sx = horizontal ? Math.sign(tx - cx) : 0;
-  const sy = horizontal ? 0 : Math.sign(ty - cy);
-  const x = cx + sx * (from.w / 2 + 5);
-  const y = cy + sy * (from.h / 2 + 5);
-  return { x, y, dx: tx - sx * (to.w / 2 + 5) - x, dy: ty - sy * (to.h / 2 + 5) - y };
+  const [fromSide, toSide] = facingSides(from, to);
+  const [x, y] = anchor(from, fromSide);
+  const [ex, ey] = anchor(to, toSide);
+  return { x, y, dx: ex - x, dy: ey - y };
 }
 
 // The padded box a frame draws around its placed members.

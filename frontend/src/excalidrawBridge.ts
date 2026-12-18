@@ -2,8 +2,9 @@
 import { placeRelative } from "./placement";
 import { convertToExcalidrawElements, restoreElements } from "@excalidraw/excalidraw";
 import { arrowEnds, arrowPoints, circlePoints, densify, pointBounds, underlinePoints, type Point } from "./freehand";
+import { roundCorners, routeArrows } from "./arrowRouting";
 import type { BoardEdge, BoardItem, BoardStroke } from "./types";
-import { CARD_H, CARD_W, GAP_X, GAP_Y, connector, frameBox, type Box, type Renderer, type SceneContext } from "./renderers/shared";
+import { CARD_H, CARD_W, GAP_X, GAP_Y, frameBox, type Box, type Renderer, type SceneContext } from "./renderers/shared";
 
 // One renderer per item kind, found by file name: renderers/<kind>.ts. Kinds without one
 // (legacy "card" items) draw as rectangles.
@@ -288,22 +289,24 @@ export function buildSceneElements(
   }
   for (const draw of spanning) draw();
 
+  // Arrows attach to facing sides and bend around every shape and frame between their two
+  // items. A frame holding one of the two ends is not in the way.
+  const obstacles = items.filter((item) => item.kind !== "line").map((item) => item.id);
+  const routes = routeArrows(
+    edges.map((edge) => ({ id: edge.id, from: edge.from_id, to: edge.to_id })),
+    placed,
+    obstacles,
+  );
   for (const edge of edges) {
-    const from = placed.get(edge.from_id);
-    const to = placed.get(edge.to_id);
-    if (!from || !to) continue;
-    // Attach to facing sides, including connections to earlier cards and other rows.
-    const c = connector(from, to);
-
+    const route = routes.get(edge.id);
+    if (!route) continue;
+    const [[x, y]] = route;
     skeletons.push({
       type: "arrow",
       id: `edge-${edge.id}`,
-      x: c.x,
-      y: c.y,
-      points: [
-        [0, 0],
-        [c.dx, c.dy],
-      ],
+      x,
+      y,
+      points: roundCorners(route).map(([px, py]) => [px - x, py - y]),
       strokeColor: edge.is_dependency ? "#64748b" : "#94a3b8",
       strokeStyle: edge.is_dependency ? "solid" : "dashed",
       strokeWidth: 1.5,
