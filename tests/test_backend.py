@@ -481,6 +481,12 @@ def test_removed_items_are_not_reported_as_affected():
     assert affected_item_ids(board, {"items": board["items"][:1], "edges": []}) == []
 
 
+def test_instructions_say_the_whiteboard_is_the_only_screen():
+    from backend.agent import SYSTEM_INSTRUCTIONS
+
+    assert "no chat window or chat history and only sees the whiteboard" in SYSTEM_INSTRUCTIONS
+
+
 def test_mute_all_silences_percept_until_resumed(tmp_path):
     from types import SimpleNamespace
 
