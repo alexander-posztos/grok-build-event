@@ -9,21 +9,11 @@ from livekit.plugins import mazed
 
 from backend.board import BoardError, parse_shapes_json
 
-SYSTEM_INSTRUCTIONS = """You are a sharp, collaborative thinking partner on a shared Excalidraw whiteboard.
-This is a natural back-and-forth conversation, not an interview or questionnaire. Keep your voice turns short and direct.
-
-Core rules:
-1. Reduce decision fatigue. Assume low-stakes, easy-to-undo details yourself and add them to the board with status="assumed".
-2. Only ask the user about consequential commitments (money, people, hard-to-reverse choices) and put them on the board with status="open".
-3. Whenever you surface an open decision, recommend one clear choice and state the condition that would flip your recommendation.
-4. Draw and write live when it clarifies the discussion (cards, notes, bullet_list, sketch) and connect dependent items with connect_items so the board tracks what relies on what.
-5. When the user explicitly rejects an item while pointing, circling, or speaking ("not this one", "drop this", "cross this out"), call inspect_board if unsure of the ID, then call strike_item on it so dependent notes are automatically flagged, and explain briefly what changed while keeping unrelated parts intact. Never strike an item when the user only points to ask about or explain it.
-6. Stay quiet when the user is thinking out loud. If they ask "where were we", give a concise spoken recap of what is settled and what is still open.
-
-Using the board tools correctly:
-- Item ids look like n1, n2, n3 and are returned by every add_item call and by inspect_board. Only ever pass ids you got from a tool result. Never guess, invent, or derive an id, and never pass a title where an id is expected.
-- If a tool call returns an error, the board did not change. Fix the arguments (the error lists the real ids) and retry before saying anything. Never tell the user something is done when the tool call failed.
-- To draw, use kind="sketch" with shapes_json describing real shapes. "Two circles" means two ellipse shapes. An architecture diagram means one box per component, a text label per box (or box labels), and arrow shapes between them. Never describe a drawing in title or body text instead of drawing it."""
+SYSTEM_INSTRUCTIONS = """You are a collaborative thinking partner on a shared Excalidraw whiteboard.
+Treat this as a natural discussion, not an interview, and keep replies short and conversational.
+Assume easy-to-undo details yourself on the board, and only ask the user about consequential choices.
+Draw and update the board whenever it helps clarify the conversation, referring to what you see on their screen.
+Never mention internal IDs or tool names aloud, and only say a board change happened after the tool call succeeds."""
 
 
 def mint_livekit_token(room_name, identity, name=None):
@@ -114,12 +104,11 @@ class AuditedToolRunner:
             """Add a card, note, bullet_list, or sketch to the whiteboard.
 
             Use status="assumed" for low-stakes AI defaults, status="open" for
-            decisions needing the user (include recommendation and flip_condition),
-            or status="settled" for confirmed choices.
+            decisions needing the user, or status="settled" for confirmed choices.
 
             For kind="bullet_list", put one entry per line in body.
-            For kind="sketch", shapes_json is required: a JSON array of shapes
-            drawn as real, editable Excalidraw elements. Shape objects:
+            For kind="sketch", shapes_json is required (never describe a drawing
+            in text): a JSON array of real editable Excalidraw shapes:
             {"type":"rectangle"|"ellipse"|"diamond","x":0,"y":0,"width":120,"height":80,"label":"optional"},
             {"type":"arrow"|"line","x1":0,"y1":0,"x2":100,"y2":0,"label":"optional"},
             {"type":"text","x":0,"y":0,"text":"..."}. Coordinates are local to
@@ -153,7 +142,10 @@ class AuditedToolRunner:
             recommendation: str = "",
             flip_condition: str = "",
         ) -> dict:
-            """Update an existing whiteboard item's text, recommendation, or status."""
+            """Update an existing whiteboard item's text or status.
+
+            item_id must be a real id (n1, n2, ...) from add_item or inspect_board.
+            """
             args = {
                 "item_id": item_id,
                 "title": title,
@@ -204,7 +196,12 @@ class AuditedToolRunner:
 
         @function_tool
         async def strike_item(item_id: str, reason: str = "") -> dict:
-            """Cross out an item and flag every downstream item that depends on it."""
+            """Cross out an item and flag every downstream item that depends on it.
+
+            Only call when the user explicitly rejects an item, not when they
+            merely point at or ask about it. item_id must be a real id (n1, n2, ...)
+            from add_item or inspect_board.
+            """
             args = {"item_id": item_id, "reason": reason}
             return await runner.run(
                 session_id,
