@@ -57,13 +57,28 @@ class ConnectionHub:
             self.disconnect(session_id, ws)
 
 
+def affected_item_ids(before, after):
+    """Lists the items a tool call created or changed, by diffing board snapshots.
+
+    Works for any tool. New edges count as touching both endpoints, and deleted
+    items drop out because only items still on the board are reported.
+    """
+    old_items = {it["id"]: it for it in (before or {}).get("items", [])}
+    old_edges = {e["id"] for e in (before or {}).get("edges", [])}
+    touched = {it["id"] for it in after["items"] if old_items.get(it["id"]) != it}
+    for edge in after["edges"]:
+        if edge["id"] not in old_edges:
+            touched.update((edge["from_id"], edge["to_id"]))
+    return [it["id"] for it in after["items"] if it["id"] in touched]
+
+
 def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
     store = Store(db_path=db_path)
     board_service = BoardService(store)
     hub = ConnectionHub()
     live_hosts = {}
 
-    async def on_board_changed(session_id, entry, result):
+    async def on_board_changed(session_id, entry, result, before):
         board = store.get_board(session_id)
         logs = store.list_logs(session_id)
         # Send each full output once. Only summaries persist in the audit history.
@@ -76,6 +91,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
             {
                 "type": "board_sync",
                 "trigger": entry["tool_name"],
+                "affected_ids": affected_item_ids(before, board),
                 "board": board,
                 "logs": logs,
             },

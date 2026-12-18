@@ -6,7 +6,7 @@ import json
 from fastapi.testclient import TestClient
 from livekit.plugins.mazed._tools import run_tool, tool_schemas
 
-from backend.app import create_app
+from backend.app import affected_item_ids, create_app
 
 
 def make_client(tmp_path):
@@ -316,3 +316,31 @@ def test_live_tool_results_are_paired_with_their_audit_entries(tmp_path):
             entry = ws.receive_json()["logs"][0]
             assert entry["id"] == logs[0]["id"]
             assert entry["result"]["error"] == failed.json()["detail"]
+
+
+def test_board_sync_reports_the_items_each_tool_call_touched(tmp_path):
+    client, _ = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        assert "affected_ids" not in ws.receive_json()
+
+        def affected(tool, args):
+            client.post(f"/api/sessions/{sid}/tools/{tool}", json={"args": args})
+            return ws.receive_json()["affected_ids"]
+
+        assert affected("add_item", {"title": "Vote"}) == ["n1"]
+        # A new dependency edge touches both of its ends.
+        assert affected("add_item", {"title": "Block", "depends_on": ["n1"]}) == ["n1", "n2"]
+        assert affected("add_item", {"title": "Room"}) == ["n3"]
+        assert affected("update_item", {"item_id": "n3", "status": "settled"}) == ["n3"]
+        assert affected("connect_items", {"from_id": "n2", "to_id": "n3"}) == ["n2", "n3"]
+        assert affected("connect_items", {"from_id": "n2", "to_id": "n3"}) == []
+        assert affected("strike_item", {"item_id": "n1"}) == ["n1", "n2", "n3"]
+        assert affected("inspect_board", {}) == []
+        assert affected("update_item", {"item_id": "missing"}) == []
+
+
+def test_removed_items_are_not_reported_as_affected():
+    board = {"items": [{"id": "n1", "title": "Vote"}, {"id": "n2", "title": "Block"}], "edges": []}
+    assert affected_item_ids(board, {"items": board["items"][:1], "edges": []}) == []

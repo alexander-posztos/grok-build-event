@@ -48,24 +48,26 @@ class AuditedToolRunner:
 
     async def run(self, session_id, tool_name, args, fn):
         started = time.perf_counter()
+        # Snapshot the board so the sync can report which items this call touched.
+        before = self.store.get_board(session_id)
         try:
             result = fn()
         except Exception as exc:
             message = str(exc) if isinstance(exc, (BoardError, TypeError)) else "Tool execution failed"
-            await self._record(session_id, tool_name, args, started, {"error": message}, message)
+            await self._record(session_id, tool_name, args, started, before, {"error": message}, message)
             if isinstance(exc, BoardError):
                 raise ToolError(message) from exc
             raise
 
-        await self._record(session_id, tool_name, args, started, result)
+        await self._record(session_id, tool_name, args, started, before, result)
         return result
 
-    async def _record(self, session_id, tool_name, args, started, result, error=None):
+    async def _record(self, session_id, tool_name, args, started, before, result, error=None):
         latency_ms = (time.perf_counter() - started) * 1000.0
         summary = error if error is not None else self._summarize(tool_name, result)
         entry = self.store.log_tool(session_id, tool_name, args, summary, latency_ms, is_error=error is not None)
         if self.on_board_changed:
-            await self.on_board_changed(session_id, entry, result)
+            await self.on_board_changed(session_id, entry, result, before)
 
     def _summarize(self, tool_name, result):
         if tool_name == "add_item":
