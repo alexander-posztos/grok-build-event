@@ -1,6 +1,6 @@
 ---
 name: hackathon-implement
-description: Implements one GitHub issue of this repo in its own worktree and feature branch, on its own free ports, with one cross-review round, and lands it on main. Use for /hackathon-implement N, "implement #N", or when a coordinator hands a thread an issue number.
+description: Implements one GitHub issue of this repo in its own worktree and feature branch, on its own free ports, with one single-reviewer round, and lands it on main. Use for /hackathon-implement N, "implement #N", or when a coordinator hands a thread an issue number.
 ---
 
 # Hackathon implement
@@ -19,7 +19,7 @@ Copy this checklist into your first reply and tick it as you go:
 Call `t3_worktree_status`.
 
 - **On a branch `issue-N-...` in a worktree:** go to step 1.
-- **In the demo checkout:** you are the coordinator. For each issue call `t3_thread_launch` with title `#N <short title>`, your own model, `notifyOnCompletion: true`, message `/hackathon-implement N`, and
+- **In the demo checkout:** you are the coordinator. For each issue call `t3_thread_launch` with title `#N <short title>`, Claude Opus 5.5 high (`providerInstanceId: "claudeAgent"`, `model: "claude-opus-5-5"`, `options: { effort: "high" }`), `notifyOnCompletion: true`, message `/hackathon-implement N`, and
 
   ```json
   {"type": "worktree", "branch": "issue-N-<slug>", "baseRef": "origin/main", "startFromOrigin": true}
@@ -60,13 +60,9 @@ Then walk each criterion from step 1 in the headless browser on your app URL, th
 
 ## 6. Review
 
-Commit on your branch with one plain line and no trailers, then run one round:
+Commit on your branch with one plain line and no trailers. Call `orchestrator_capabilities` once, then run one read-only `delegate_task` (`role: "review"`) with one reviewer from another provider (if Claude is implementing use `codex` latest GPT Astra; if Astra is implementing use `claudeAgent` latest Claude Opus; otherwise `antigravity` latest Gemini Neon).
 
-```
-/cross-review origin/main..HEAD in <worktree path>
-```
-
-Fix every finding the review grades `fix`, rerun step 5 for what you touched, and amend the commit. Done after this one round. Carry `disagree` and `declined` ids into the final report as open.
+Ask it to review `origin/main..HEAD` in `<worktree path>` for real bugs, broken callers or missed acceptance criteria only, skipping style nits. Fix any real bugs you confirm, rerun step 5 for what you touched, and amend the commit. Done after this one round.
 
 ## 7. Land
 
