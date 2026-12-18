@@ -2,13 +2,19 @@
 
 from livekit.agents import function_tool
 
-from backend.board import BoardError, edge_ref
+from backend.board import SPAN_KINDS, BoardError, edge_ref
 
 
 def operate(board, session_id, from_id, to_id, label="", is_dependency=True):
     board.require_session(session_id)
     source = board.resolve_item(session_id, from_id, role="from_id")
     target = board.resolve_item(session_id, to_id, role="to_id")
+    if source["kind"] in SPAN_KINDS or target["kind"] in SPAN_KINDS:
+        listing = "; ".join(f"{it['id']}: {it['title']}" for it in board.store.list_items(session_id))
+        raise BoardError(
+            f"Arrows connect shapes or text, not lines or frames. Nothing was changed. "
+            f"Use a shape or text id (current board: {listing})."
+        )
     if source["id"] == target["id"]:
         raise BoardError(
             "from_id and to_id must be different items. Do not redraw the sketch.",
@@ -54,10 +60,11 @@ def build(runner, session_id):
         """Connect two whiteboard items with an arrow. Set is_dependency=True when to_id depends on from_id.
 
         from_id and to_id must be real item ids (n1, n2, ...) returned by
-        add_item or inspect_board, never invented ids or titles. Arrows are
-        named by these two ids. To relabel an existing arrow, call this again
-        with the same from_id and to_id and the new label. To remove an arrow,
-        use disconnect_items.
+        add_item or inspect_board, never invented ids or titles. Arrows connect
+        shapes or text, never lines or frames. Arrows are named by these two
+        ids. To relabel an existing arrow, call this again with the same
+        from_id and to_id and the new label. To remove an arrow, use
+        disconnect_items.
         """
         args = {
             "from_id": from_id,

@@ -340,6 +340,32 @@ def test_relabel_disconnect_and_selected_arrows(tmp_path):
     assert any(l["result_summary"] == "Relabelled n1 -> n2: N:N" for l in logs)
 
 
+def test_connect_items_rejects_frames_and_lines(tmp_path):
+    client, _ = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+
+    def call(tool, **args):
+        return client.post(f"/api/sessions/{sid}/tools/{tool}", json={"args": args})
+
+    call("add_item", title="Employees")
+    call("add_item", title="Notes", kind="text")
+    call("add_item", title="E-commerce DB", kind="frame", spans=["n1", "n2"])
+    call("add_item", title="Divider", kind="line", spans=["n1", "n2"])
+    call("add_item", title="Orders", kind="ellipse")
+
+    # Arrows only join shapes or text, and a refused call lists the board and draws nothing.
+    for from_id, to_id in (("n1", "E-commerce DB"), ("n3", "n1"), ("n3", "n3"), ("n1", "n4"), ("n4", "n2")):
+        res = call("connect_items", from_id=from_id, to_id=to_id, label="1:N")
+        assert res.status_code == 400
+        detail = res.json()["detail"]
+        assert detail.startswith("Arrows connect shapes or text, not lines or frames. Nothing was changed.")
+        assert "n1: Employees" in detail and "n5: Orders" in detail
+    assert client.get(f"/api/sessions/{sid}").json()["board"]["edges"] == []
+
+    assert call("connect_items", from_id="n1", to_id="n5").status_code == 200
+    assert call("connect_items", from_id="n1", to_id="n2").status_code == 200
+
+
 def test_body_newline_normalization(tmp_path):
     client, _ = make_client(tmp_path)
     session_id = client.post(
