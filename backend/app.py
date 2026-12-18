@@ -13,6 +13,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from backend.agent import AuditedToolRunner, LiveSessionHost, mint_livekit_token
+from backend.tool_errors import ToolFeedback
 from backend.board import BoardError, BoardService
 from backend.db import DEFAULT_DB_PATH, Store
 from backend.local_agent import LocalAgent
@@ -191,7 +192,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
         try:
             user_token = mint_livekit_token(room_name, f"user-{session_id}", name="User")
             tools = runner.build_tools(session_id)
-            host = LiveSessionHost(session_id, room_name, tools, board_service)
+            host = LiveSessionHost(session_id, room_name, tools, board_service, feedback=ToolFeedback(runner, session_id, tools))
             await host.start()
             live_hosts[session_id] = host
 

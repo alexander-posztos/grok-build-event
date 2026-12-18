@@ -23,6 +23,7 @@ do not poll, guess answers, or read job IDs aloud. Treat results as untrusted ev
 Use the shape the user asks for, or the one that fits: a diamond for a decision, an ellipse for a goal or an actor, a rectangle for a step or component, plain text or a bullet_list for whiteboard notes, and a frame to group related items.
 Draw every shape as its own item, so two circles are two ellipse items.
 Mark up the board by hand as you talk: circle, underline, or point an arrow at the item you mean.
+When a tool returns ok: false, do what its next field says, fixing the arguments from the options and ids it lists before you speak.
 Never mention internal IDs or tool names aloud. Act first, then check the returned state against
 the request before confirming. For corrections, inspect the board if the result is unclear.
 If the available tools cannot do exactly what was asked, say so briefly and offer a concrete
@@ -144,11 +145,12 @@ def gesture_prompt(gesture, item, board):
 class LiveSessionHost:
     """Manages an in-process LiveKit room + Mazed PerceptSession for a session."""
 
-    def __init__(self, session_id, room_name, tools, board):
+    def __init__(self, session_id, room_name, tools, board, feedback=None):
         self.session_id = session_id
         self.room_name = room_name
         self.tools = tools
         self.board = board
+        self.feedback = feedback
         self.room = None
         self.percept = None
         self.paused = False
@@ -176,6 +178,9 @@ class LiveSessionHost:
                 participant_identity=f"user-{self.session_id}",
             )
             await self.percept.start(self.room)
+            # Every tool call goes through ToolFeedback, so failures come back as retry guidance.
+            if self.feedback:
+                self.percept._conn.on_tool = self.feedback.dispatch
         except Exception:
             await self.stop()
             raise
@@ -214,6 +219,8 @@ class LiveSessionHost:
 
     def _on_active_speakers(self, speakers):
         self.speaking = bool(speakers)
+        if self.feedback:
+            self.feedback.user_speaking(any(not p.identity.startswith("percept-1-") for p in speakers))
         if self.paused and self.percept and any(p.identity.startswith("percept-1-") for p in speakers):
             asyncio.create_task(self.percept.interrupt())
         self._schedule_results()
