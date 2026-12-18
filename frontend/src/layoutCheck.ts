@@ -23,8 +23,6 @@ export type LayoutReport = {
   crossings: [string, string, string][];
   clipped: string[];
   off_screen: string[];
-  // [item_id, error]: a diagram whose Mermaid could not be drawn (renderers/diagram.ts).
-  failed: [string, string][];
 };
 
 // Frames and lines are drawn across other items by design, so they never count as overlaps.
@@ -62,8 +60,8 @@ function crosses(a: readonly [number, number], b: readonly [number, number], box
 }
 
 // Bounding boxes per board item, overlapping item pairs, arrows running through other items,
-// items whose label spills out of its shape, diagrams that failed to draw, and touched items
-// that are not fully inside the visible viewport (scene coordinates). edgeEnds maps each board edge id to its two item ids.
+// items whose label spills out of its shape, and touched items that are not fully inside the
+// visible viewport (scene coordinates). edgeEnds maps each board edge id to its two item ids.
 export function checkLayout(
   elements: readonly SceneElement[],
   kinds: ReadonlyMap<string, string>,
@@ -75,16 +73,13 @@ export function checkLayout(
   const byId = new Map(live.map((el) => [el.id, el]));
   const boxes = new Map<string, Box>();
   const clipped = new Set<string>();
-  const failed: [string, string][] = [];
   for (const el of live) {
     const itemId = el.customData?.boardItemId;
     if (typeof itemId !== "string" || !kinds.has(itemId)) continue;
-    if (typeof el.customData?.diagramError === "string") failed.push([itemId, el.customData.diagramError]);
     const prev = boxes.get(itemId);
     boxes.set(itemId, prev ? union(prev, boxOf(el)) : boxOf(el));
     const container = el.type === "text" && el.containerId ? byId.get(el.containerId) : undefined;
-    // An arrow's label sits on the arrow, not inside its box.
-    if (container && container.type !== "arrow" && !inside(boxOf(el), boxOf(container))) clipped.add(itemId);
+    if (container && !inside(boxOf(el), boxOf(container))) clipped.add(itemId);
   }
 
   const solid = [...boxes].filter(([id]) => !CONTAINER_KINDS.has(kinds.get(id) ?? ""));
@@ -118,7 +113,6 @@ export function checkLayout(
     crossings,
     clipped: [...clipped],
     off_screen: affected.filter((id) => !inside(boxes.get(id)!, viewport, 0)),
-    failed,
   };
 }
 

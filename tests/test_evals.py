@@ -29,12 +29,12 @@ def test_failure_mode_taxonomy_and_voice_hygiene():
 
 
 def test_layout_report_and_footprint_metrics():
-    ok_checks = check_layout_report({"overlaps": [], "crossings": [], "clipped": [], "off_screen": [], "failed": []})
+    ok_checks = check_layout_report({"overlaps": [], "crossings": [], "clipped": [], "off_screen": []})
     assert all(c["passed"] for c in ok_checks)
 
-    bad_checks = check_layout_report({"overlaps": [["n1", "n2"]], "crossings": [], "clipped": ["n1"], "off_screen": [], "failed": [["n3", "syntax error"]]})
+    bad_checks = check_layout_report({"overlaps": [["n1", "n2"]], "crossings": [], "clipped": ["n1"], "off_screen": []})
     failed_ids = {c["id"] for c in bad_checks if not c["passed"]}
-    assert failed_ids == {"layout_no_overlaps", "layout_no_clipped_text", "layout_no_failed_diagrams"}
+    assert failed_ids == {"layout_no_overlaps", "layout_no_clipped_text"}
 
     fp = measure_footprint("Keep replies short.", [{"name": "add_item", "description": "Add box", "parameters": {"properties": {"title": {"type": "string"}}}}])
     assert fp["tool_count"] == 1

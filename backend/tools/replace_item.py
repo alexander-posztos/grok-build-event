@@ -11,7 +11,6 @@ from backend.board import (
     parse_shapes_json,
     validate_fill,
     validate_icon,
-    validate_mermaid,
     validate_shapes,
 )
 
@@ -32,7 +31,6 @@ def operate(
     between=None,
     keep_connections=True,
     icon="",
-    mermaid="",
     fill="",
 ):
     """Every field the call leaves out goes back to its default, as on a new item.
@@ -56,7 +54,6 @@ def operate(
         shapes = validate_shapes(shapes)
     elif shapes:
         raise BoardError('shapes are only allowed with kind="sketch"')
-    mermaid = validate_mermaid(mermaid, kind)
     icon = validate_icon(icon, kind)
     fill = validate_fill(fill, kind)
     placement = board.resolve_placement(session_id, near_id, relation, between)
@@ -70,7 +67,6 @@ def operate(
         "flag_reason": "",
         "shapes": shapes or [],
         "icon": icon,
-        "mermaid": mermaid,
         "fill": fill,
     }
     if placement:
@@ -107,7 +103,6 @@ def build(runner, session_id):
         between: list[str] | None = None,
         keep_connections: bool = True,
         icon: str = "",
-        mermaid: str = "",
         fill: str = "",
     ) -> dict:
         """Replace an item in place, keeping its id, spot, and arrows (unless keep_connections=False).
@@ -129,7 +124,6 @@ def build(runner, session_id):
             "between": between or [],
             "keep_connections": keep_connections,
             "icon": icon,
-            "mermaid": mermaid,
             "fill": fill,
         }
 

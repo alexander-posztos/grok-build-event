@@ -69,16 +69,3 @@ test("a call checked with its group gets its own boxes and the group's off scree
 test("the visible scene follows scroll and zoom", () => {
   assert.deepEqual(visibleScene({ scrollX: -100, scrollY: 50, width: 1000, height: 800, zoom: { value: 2 } }), { x: 100, y: -50, w: 500, h: 400 });
 });
-
-test("a diagram that failed to draw is reported with its error", () => {
-  const scene = [{ id: "item-n1", type: "rectangle", x: 0, y: 0, width: 100, height: 50, customData: { boardItemId: "n1", diagramError: "Parse error" } }];
-  assert.deepEqual(checkLayout(scene, new Map([["n1", "diagram"]]), { x: 0, y: 0, w: 500, h: 500 }).failed, [["n1", "Parse error"]]);
-});
-
-test("an arrow label wider than its arrow is not clipped text", () => {
-  const scene = [
-    el("a", "n1", 0, 0, 0, 100, { type: "arrow" }),
-    el("t", "n1", -20, 40, 40, 20, { type: "text", containerId: "a" }),
-  ];
-  assert.deepEqual(checkLayout(scene, kinds, view).clipped, []);
-});

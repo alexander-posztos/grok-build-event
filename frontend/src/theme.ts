@@ -1,6 +1,6 @@
 import type { BoardItem, ItemKind, ItemStatus } from "./types";
 
-// The whiteboard's one look. Renderers, sketches, diagrams, arrows, icons, freehand strokes and
+// The whiteboard's one look. Renderers, sketches, arrows, icons, freehand strokes and
 // Excalidraw's own drawing defaults (THEME_APP_STATE) take their line style, font and colors from here.
 
 // Muted pastel hues. Each pairs an outline with a fill of the same hue.
@@ -22,7 +22,7 @@ export const THEME = {
   thinStrokeWidth: 1.5,
   fillStyle: "solid",
   roundness: { type: 3 },
-  // Text, sketch and diagram lines.
+  // Text and sketch lines.
   ink: "#1e293b",
   // Small captions and icon strokes.
   inkMuted: "#475569",

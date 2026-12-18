@@ -568,35 +568,6 @@ async def run_layout_stress_case(env):
     return checks
 
 
-def score_mermaid_sequence(ctx):
-    board = ctx["board"]
-    checks = []
-    diagrams = [it for it in board["items"] if it["kind"] == "diagram"]
-    has_mermaid = bool(diagrams and (diagrams[0].get("mermaid") or "").strip())
-    src = (diagrams[0].get("mermaid") or "").lower() if diagrams else ""
-    mentions_actors = all(tok in src for tok in ("client", "auth", "user"))
-    checks.append(check(
-        "used_diagram_kind_with_mermaid",
-        "board_accuracy",
-        has_mermaid,
-        detail=f"diagrams={len(diagrams)} len={len(src)}",
-        failure_mode="wrong_tool_choice",
-        weight=2.0,
-    ))
-    checks.append(check(
-        "mermaid_covers_sequence_actors",
-        "board_accuracy",
-        "sequencediagram" in src and mentions_actors,
-        detail=src[:160] if src else "missing mermaid source",
-        failure_mode="missing_board_state",
-        weight=1.5,
-    ))
-    checks.extend(check_voice_hygiene(ctx["replies"]))
-    if ctx["browser_enabled"]:
-        checks.extend(check_layout_report(ctx["layout_report"]))
-    return checks
-
-
 # ---------------------------------------------------------------------------
 # Case registry
 # ---------------------------------------------------------------------------
@@ -669,17 +640,6 @@ CASES = [
             "Remove Old Prototype and Draft Notes, and underline Billing API as the focus."
         ],
         "score": score_cleanup_and_underline,
-    },
-    {
-        "id": "mermaid_sequence_diagram",
-        "name": "Mermaid Sequence Diagram Render",
-        "category": "multi_step_diagram",
-        "kind": "agent",
-        "description": "Draws a whole auth sequence as a native Mermaid kind=diagram item and verifies clean Excalidraw conversion.",
-        "turns": [
-            "Draw a sequence diagram showing a Client authenticating with an Auth Service and then fetching a profile from a User DB."
-        ],
-        "score": score_mermaid_sequence,
     },
     {
         "id": "guardrail_error_recovery",

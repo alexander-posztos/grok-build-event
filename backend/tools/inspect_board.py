@@ -21,7 +21,6 @@ def operate(board, session_id):
             "flag_reason": it["flag_reason"],
             "spans": it["spans"],
             **({"shapes": it["shapes"]} if it["kind"] == "sketch" else {}),
-            **({"mermaid": it["mermaid"]} if it["kind"] == "diagram" else {}),
             **({"icon": it["icon"]} if it["icon"] else {}),
             **({"fill": fill_name(it["fill"])} if it["fill"] else {}),
         }

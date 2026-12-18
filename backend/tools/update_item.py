@@ -1,4 +1,4 @@
-"""update_item changes an item's text, status, kind, fill, sketch shapes, diagram source or spans in place."""
+"""update_item changes an item's text, status, kind, fill, sketch shapes or spans in place."""
 
 from livekit.agents import function_tool
 
@@ -11,7 +11,6 @@ from backend.board import (
     normalize_text,
     parse_shapes_json,
     validate_fill,
-    validate_mermaid,
     validate_shapes,
 )
 
@@ -28,7 +27,6 @@ def operate(
     shapes=None,
     spans=None,
     kind=None,
-    mermaid=None,
     fill=None,
 ):
     board.require_session(session_id)
@@ -50,13 +48,9 @@ def operate(
                 raise BoardError("Lines and frames cannot change kind, and nothing can become one. Delete and add it instead.")
             if new_kind == "sketch" and shapes is None:
                 raise BoardError("Turning an item into a sketch needs shapes_json")
-            if new_kind == "diagram" and not mermaid:
-                raise BoardError("Turning an item into a diagram needs mermaid")
             fields["kind"] = new_kind
             if existing["kind"] == "sketch":
                 fields["shapes"] = []
-            if existing["kind"] == "diagram":
-                fields["mermaid"] = ""
             if new_kind not in FILL_KINDS:
                 fields["fill"] = ""
     if title and title.strip():
@@ -75,9 +69,6 @@ def operate(
         if new_kind != "sketch":
             raise BoardError('shapes are only allowed with kind="sketch"')
         fields["shapes"] = validate_shapes(shapes)
-    # A new source redraws the diagram where it stands.
-    if mermaid:
-        fields["mermaid"] = validate_mermaid(mermaid, new_kind)
     # "none" clears the fill, which brings back the status fill.
     if fill:
         fields["fill"] = validate_fill(fill, new_kind, allow_none=True)
@@ -111,13 +102,12 @@ def build(runner, session_id):
         spans: list[str] | None = None,
         kind: str = "",
         shapes_json: str = "",
-        mermaid: str = "",
         fill: str = "",
     ) -> dict:
-        """Update an item's text, status, kind, fill, shapes_json, mermaid, or spans in place.
+        """Update an item's text, status, kind, fill, shapes_json, or spans in place.
 
         item_id must be a real id returned by an earlier add_item or inspect_board result in this conversation.
-        kind switches between rectangle, ellipse, diamond, text, bullet_list, note, sketch (needs shapes_json), or diagram (needs mermaid).
+        kind switches between rectangle, ellipse, diamond, text, bullet_list, note, or sketch (needs shapes_json).
         For a frame or line, spans replaces its full id list.
         fill recolours as in add_item, "none" clears it. Only on request or to group items, never for status.
         """
@@ -131,7 +121,6 @@ def build(runner, session_id):
             "spans": spans or [],
             "kind": kind,
             "shapes_json": shapes_json,
-            "mermaid": mermaid,
             "fill": fill,
         }
         return await runner.run(
@@ -150,7 +139,6 @@ def build(runner, session_id):
                 spans=spans or None,
                 kind=kind or None,
                 shapes=parse_shapes_json(shapes_json) if shapes_json.strip() else None,
-                mermaid=mermaid or None,
                 fill=fill or None,
             ),
         )

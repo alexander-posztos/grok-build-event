@@ -1,4 +1,4 @@
-"""Shared board vocabulary: kinds, statuses, icons, fills, sketch shape and Mermaid validation, the item lookups every tool uses and repositioning.
+"""Shared board vocabulary: kinds, statuses, icons, fills, sketch shape validation, the item lookups every tool uses and repositioning.
 
 The operations themselves live one per module in backend/tools."""
 
@@ -8,7 +8,7 @@ import re
 import time
 
 VALID_STATUSES = {"assumed", "open", "settled", "flagged"}
-VALID_KINDS = {"rectangle", "ellipse", "diamond", "text", "bullet_list", "note", "line", "frame", "sketch", "diagram", "option"}
+VALID_KINDS = {"rectangle", "ellipse", "diamond", "text", "bullet_list", "note", "line", "frame", "sketch", "option"}
 # A frame is drawn around the items it spans, a line runs between two of them.
 SPAN_KINDS = {"line", "frame"}
 # Where a new item goes relative to one existing item. "between" takes two.
@@ -80,44 +80,6 @@ def validate_shapes(shapes):
         if kind in BOX_TYPES and min(shape["width"], shape["height"]) <= 0:
             raise BoardError(f"Shape {i} needs positive width and height")
     return shapes
-
-
-# Mermaid diagram types the frontend converts into native Excalidraw shapes, by their header
-# keyword. Anything else would only come out as an embedded picture.
-MERMAID_TYPES = {
-    "flowchart": "flowchart", "graph": "flowchart", "sequenceDiagram": "sequence",
-    "classDiagram": "class", "classDiagram-v2": "class", "erDiagram": "ER",
-    "stateDiagram": "state", "stateDiagram-v2": "state", "gantt": "Gantt",
-    "quadrantChart": "quadrant", "timeline": "timeline",
-}
-MERMAID_HELP = (
-    "Start the Mermaid source with one of flowchart, sequenceDiagram, classDiagram, erDiagram, "
-    "stateDiagram-v2, gantt, quadrantChart or timeline. Other diagram types cannot be drawn as shapes."
-)
-
-
-def validate_mermaid(mermaid, kind):
-    """Checks the Mermaid source of a diagram item and returns it cleaned up, or "" for other kinds.
-
-    Only the diagram type is checked here. The browser parses the rest and reports a syntax
-    error back in the call's screen status."""
-    mermaid = normalize_text(mermaid or "", kind)
-    if kind != "diagram":
-        if mermaid:
-            raise BoardError('mermaid is only allowed with kind="diagram"')
-        return ""
-    if not mermaid:
-        raise BoardError(f'kind="diagram" needs mermaid, the diagram\'s Mermaid source. {MERMAID_HELP}')
-    lines = [line.strip() for line in mermaid.splitlines()]
-    # Skip YAML front matter, comments and %%{init}%% directives before the header.
-    if lines[0] == "---":
-        end = lines.index("---", 1) if "---" in lines[1:] else len(lines)
-        lines = lines[end + 1:]
-    header = next((line for line in lines if line and not line.startswith("%%")), "")
-    keyword = header.split()[0] if header else ""
-    if keyword not in MERMAID_TYPES:
-        raise BoardError(f"Unsupported Mermaid diagram type {keyword or header!r}. {MERMAID_HELP}")
-    return mermaid
 
 
 def validate_icon(icon, kind):

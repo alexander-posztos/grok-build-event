@@ -52,7 +52,6 @@ class Store:
                     placement TEXT NOT NULL DEFAULT '{}',
                     icon TEXT NOT NULL DEFAULT '',
                     fill TEXT NOT NULL DEFAULT '',
-                    mermaid TEXT NOT NULL DEFAULT '',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
                     PRIMARY KEY (session_id, id),
@@ -110,8 +109,6 @@ class Store:
                 conn.execute("ALTER TABLE board_items ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
             if "fill" not in cols:
                 conn.execute("ALTER TABLE board_items ADD COLUMN fill TEXT NOT NULL DEFAULT ''")
-            if "mermaid" not in cols:
-                conn.execute("ALTER TABLE board_items ADD COLUMN mermaid TEXT NOT NULL DEFAULT ''")
             # The struck status is gone, so items crossed out before then come back as open.
             conn.execute("UPDATE board_items SET status = 'open', flag_reason = '' WHERE status = 'struck'")
 
@@ -235,7 +232,6 @@ class Store:
         spans=None,
         placement=None,
         icon="",
-        mermaid="",
         fill="",
     ):
         item_id = self.next_item_id(session_id)
@@ -246,8 +242,8 @@ class Store:
                 INSERT INTO board_items
                     (id, session_id, title, body, kind, status, recommendation,
                      flip_condition, near_id, flag_reason, shapes, spans, placement, icon,
-                     mermaid, fill, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)
+                     fill, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     item_id,
@@ -263,7 +259,6 @@ class Store:
                     json.dumps(spans or []),
                     json.dumps(placement or {}),
                     icon,
-                    mermaid,
                     fill,
                     now,
                     now,
@@ -281,7 +276,7 @@ class Store:
     def get_item(self, session_id, item_id):
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT * FROM board_items WHERE session_id = ? AND id = ?",
+                "SELECT id, session_id, title, body, kind, status, recommendation, flip_condition, near_id, flag_reason, shapes, spans, placement, icon, fill, created_at, updated_at FROM board_items WHERE session_id = ? AND id = ?",
                 (session_id, item_id),
             ).fetchone()
         return self._decode_item(row) if row else None
@@ -298,7 +293,6 @@ class Store:
             "shapes",
             "spans",
             "placement",
-            "mermaid",
             "fill",
         }
         updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
@@ -414,7 +408,7 @@ class Store:
     def list_items(self, session_id):
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM board_items WHERE session_id = ? ORDER BY created_at ASC, id ASC",
+                "SELECT id, session_id, title, body, kind, status, recommendation, flip_condition, near_id, flag_reason, shapes, spans, placement, icon, fill, created_at, updated_at FROM board_items WHERE session_id = ? ORDER BY created_at ASC, id ASC",
                 (session_id,),
             ).fetchall()
         return [self._decode_item(r) for r in rows]

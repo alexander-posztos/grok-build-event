@@ -11,7 +11,6 @@ from backend.board import (
     parse_shapes_json,
     validate_fill,
     validate_icon,
-    validate_mermaid,
     validate_shapes,
 )
 
@@ -32,7 +31,6 @@ def operate(
     relation="",
     between=None,
     icon="",
-    mermaid="",
     fill="",
 ):
     board.require_session(session_id)
@@ -50,7 +48,6 @@ def operate(
         shapes = validate_shapes(shapes)
     elif shapes:
         raise BoardError('shapes are only allowed with kind="sketch"')
-    mermaid = validate_mermaid(mermaid, kind)
     icon = validate_icon(icon, kind)
     fill = validate_fill(fill, kind)
     spans = board.resolve_spans(session_id, kind, spans)
@@ -76,7 +73,6 @@ def operate(
         spans=spans,
         placement=placement,
         icon=icon,
-        mermaid=mermaid,
         fill=fill,
     )
 
@@ -109,22 +105,19 @@ def build(runner, session_id):
         relation: str = "",
         between: list[str] | None = None,
         icon: str = "",
-        mermaid: str = "",
         fill: str = "",
     ) -> dict:
         """Add one item (one call per shape). Keep titles to 1-4 words.
 
         kind: rectangle, ellipse, diamond, text, bullet_list (one entry per line in body),
         note, option, line (spans=[id_a,id_b] or empty divider), frame (spans=[ids]),
-        diagram (mermaid required), or sketch (shapes_json required).
+        or sketch (shapes_json required).
         icon (on rectangle/ellipse/diamond/note/option): database, server, user, cloud,
         browser, mobile, check, warning, lock, api, queue, clock, gear, doc.
         fill (on rectangle/ellipse/diamond/note/option): red, orange, yellow, green, blue,
         purple, gray, or #rrggbb. Only when the user asks for a colour or to group items, never for status.
         status: assumed, open, or settled.
         Place with near_id + relation (left_of/right_of/above/below) or between=[id_a,id_b].
-        For kind="diagram", pass Mermaid source in mermaid (flowchart, sequenceDiagram,
-        classDiagram, erDiagram, stateDiagram-v2, gantt, quadrantChart, timeline); title is hidden.
         For kind="sketch" (pictures only), pass shapes_json: JSON list of
         {"type":"rectangle"|"ellipse"|"diamond"|"cylinder","x":0,"y":0,"width":120,"height":80,"label":"optional"},
         {"type":"arrow"|"line","x1":0,"y1":0,"x2":100,"y2":0,"label":"optional"}, or
@@ -146,7 +139,6 @@ def build(runner, session_id):
             "relation": relation,
             "between": between or [],
             "icon": icon,
-            "mermaid": mermaid,
             "fill": fill,
         }
 

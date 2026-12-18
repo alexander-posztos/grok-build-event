@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { buildSceneElements } from "./excalidrawBridge";
-import { diagramsReady, loadConverter, prepareDiagrams } from "./diagram";
 import { CAMERA_FIT, NO_BURST, cameraTargets, joinBurst, moveCamera } from "./autoZoom";
 import { mergeTools, type DebugEvent } from "./logEvents";
 import type { EdgeRef } from "./excalidrawBridge";
@@ -39,18 +38,12 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
   const reportTimerRef = useRef(0);
   // When the latest camera fit finishes animating.
   const settleRef = useRef(0);
-  // Bumped when Mermaid sources finish parsing, so the board is drawn with its diagrams.
-  const [diagramsParsed, setDiagramsParsed] = useState(0);
   // The WebSocket handler outlives renders, so it reads the canvas API through this ref.
   const apiRef = useRef(excalidrawAPI);
   apiRef.current = excalidrawAPI;
 
   useEffect(() => {
     if (!board || !excalidrawAPI || !canvasReady) return;
-    if (!diagramsReady(board.items)) {
-      prepareDiagrams(board.items).then(() => setDiagramsParsed((n) => n + 1));
-      return;
-    }
     const nudged: string[] = [];
     const merged = buildSceneElements(
       board.items,
@@ -106,11 +99,10 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
           wsRef.current.send(JSON.stringify({ type: "layout_report", log_id: logId, ...reportFor(report, call.ids) }));
         }
       }
-      if (report.failed.length) setNotice("That diagram could not be drawn.");
       const problems = describeProblems(report, (id) => titles.get(id) ?? id);
       record("session", problems || "Rendered cleanly", Boolean(problems));
     }, delay);
-  }, [board, excalidrawAPI, canvasReady, record, setNotice, diagramsParsed]);
+  }, [board, excalidrawAPI, canvasReady, record]);
 
   const connectWebSocket = useCallback((sid: string) => {
     if (wsRef.current) {
@@ -133,7 +125,6 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
         const message = latest?.result?.notice;
         if (latest?.is_error && typeof message === "string") setNotice(message);
         else if (msg.affected_ids?.length) setNotice(null);
-        // Queued until a render shows this board, so a sync arriving while diagrams parse still frames and reports.
         const ids: string[] = msg.affected_ids || [];
         burstRef.current = joinBurst(burstRef.current, ids, performance.now());
         if (latest?.result?.cleared && !latest.is_error) wipeRef.current = true;
@@ -176,7 +167,6 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
-    loadConverter().catch(() => {});
     const preset = new URLSearchParams(window.location.search).get("session");
     if (preset) {
       fetch(`/api/sessions/${encodeURIComponent(preset)}`)
@@ -225,6 +215,5 @@ function describeProblems(report: LayoutReport, title: (id: string) => string) {
     ...report.crossings.map(([from, to, crossed]) => `${title(from)} → ${title(to)} arrow crosses ${title(crossed)}`),
     ...report.clipped.map((id) => `${title(id)} text is clipped`),
     ...report.off_screen.map((id) => `${title(id)} is off screen`),
-    ...report.failed.map(([id, error]) => `${title(id)} failed to draw: ${error}`),
   ].join("; ");
 }

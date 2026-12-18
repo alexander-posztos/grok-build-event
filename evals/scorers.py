@@ -126,7 +126,6 @@ def check_layout_report(report):
     crossings = report.get("crossings") or []
     clipped = report.get("clipped") or []
     off_screen = report.get("off_screen") or []
-    failed = report.get("failed") or []
     return [
         check(
             "layout_no_overlaps",
@@ -159,14 +158,6 @@ def check_layout_report(report):
             detail="all touched items visible" if not off_screen else f"off_screen={off_screen}",
             failure_mode="layout_off_screen",
             weight=0.75,
-        ),
-        check(
-            "layout_no_failed_diagrams",
-            "layout_quality",
-            len(failed) == 0,
-            detail="0 diagram render errors" if not failed else f"failed={failed}",
-            failure_mode="diagram_render_failed",
-            weight=1.5,
         ),
     ]
 
@@ -248,7 +239,7 @@ def summarize_run(cases, footprint):
         if case.get("layout_report") is not None:
             layout_checked += 1
             rep = case["layout_report"]
-            if not (rep.get("overlaps") or rep.get("crossings") or rep.get("clipped") or rep.get("off_screen") or rep.get("failed")):
+            if not (rep.get("overlaps") or rep.get("crossings") or rep.get("clipped") or rep.get("off_screen")):
                 layout_clean += 1
 
         for chk in case.get("checks") or []:

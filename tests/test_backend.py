@@ -190,32 +190,6 @@ def test_native_shape_kinds_lines_and_frames(tmp_path):
     assert "diamond" in md and "Phase 1" not in md and "Link" not in md
 
 
-def test_diagram_needs_supported_mermaid_and_redraws_from_a_new_source(tmp_path):
-    _, app = make_client(tmp_path)
-    tools = app.state.runner.build_tools(app.state.store.create_session()["id"])
-
-    def call(name, **args):
-        result = asyncio.run(run_tool(tools, {"name": name, "arguments": json.dumps(args)}))
-        return result["output"] if result["error"] else json.loads(result["output"])
-
-    assert "needs mermaid" in call("add_item", title="Flow", kind="diagram")
-    assert "Unsupported Mermaid diagram type 'pie'" in call("add_item", title="Flow", kind="diagram", mermaid='pie\n  "A": 3')
-    assert 'only allowed with kind="diagram"' in call("add_item", title="Flow", mermaid="flowchart LR\n  A --> B")
-
-    # Literal \n from the model becomes real lines, and comments before the header are skipped.
-    item = call("add_item", title="Signup", kind="diagram", mermaid="%% signup\\nflowchart LR\\n  A --> B")["item"]
-    assert item["mermaid"] == "%% signup\nflowchart LR\n  A --> B"
-
-    call("update_item", item_id=item["id"], mermaid="sequenceDiagram\n  A->>B: hi")
-    assert call("inspect_board")["items"][0]["mermaid"] == "sequenceDiagram\n  A->>B: hi"
-    assert call("update_item", item_id=item["id"], kind="rectangle")["item"]["mermaid"] == ""
-
-    rect = call("add_item", title="Plan")["item"]
-    assert "only allowed" in call("update_item", item_id=rect["id"], mermaid="gantt")
-    replaced = call("replace_item", item_id=rect["id"], title="Plan", kind="diagram", mermaid="timeline\n  2024 : Launch")
-    assert replaced["item"]["mermaid"] == "timeline\n  2024 : Launch"
-
-
 def test_mazed_sketch_and_connection_retry(tmp_path):
     _, app = make_client(tmp_path)
     session_id = app.state.store.create_session()["id"]

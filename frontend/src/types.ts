@@ -4,7 +4,7 @@ import type { Relation } from "./placement";
 export type ItemStatus = "assumed" | "open" | "settled" | "flagged";
 // "card" is the old name for "rectangle" and still appears on stored boards.
 export type ItemKind =
-  | "rectangle" | "ellipse" | "diamond" | "text" | "bullet_list" | "note" | "line" | "frame" | "sketch" | "diagram" | "option" | "card";
+  | "rectangle" | "ellipse" | "diamond" | "text" | "bullet_list" | "note" | "line" | "frame" | "sketch" | "option" | "card";
 
 // Validated by the backend; coordinates are local to the sketch, origin 0,0.
 export type SketchShape =
@@ -49,8 +49,6 @@ export interface BoardItem {
   icon?: IconName | "";
   // A custom background hex set by the agent or the canvas picker, or "" for the status fill.
   fill?: string;
-  // A diagram's Mermaid source, converted to native shapes in the browser (diagram.ts).
-  mermaid?: string;
   created_at: number;
   updated_at: number;
 }

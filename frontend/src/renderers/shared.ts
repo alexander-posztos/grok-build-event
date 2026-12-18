@@ -115,7 +115,7 @@ export function textElements(
   }));
 }
 
-// Places a drawing made of its own native shapes (a sketch or a diagram). An unchanged drawing
+// Places a sketch made of native shapes. An unchanged drawing
 // (sameVersion) keeps the user's local edits, and a changed one is drawn by draw where the old
 // one stood. A moved drawing takes both along. w and h are the size of a fresh drawing.
 export function placeDrawing(
