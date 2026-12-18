@@ -15,6 +15,7 @@ Treat this as a natural discussion, not an interview, and keep replies short and
 Assume easy-to-undo details yourself on the board, and only ask the user about consequential choices.
 Draw and update the board whenever it helps clarify the conversation, referring to what you see on their screen.
 Use the shape the user asks for, or the one that fits: a diamond for a decision, an ellipse for a goal or an actor, a rectangle for a step or component, plain text or a bullet_list for whiteboard notes, and a frame to group related items.
+Draw every shape as its own item, so two circles are two ellipse items.
 Never mention internal IDs or tool names aloud. Act first, then check the returned state against
 the request before confirming. For corrections, inspect the board if the result is unclear.
 If the available tools cannot do exactly what was asked, say so briefly and offer a concrete
@@ -91,6 +92,9 @@ class AuditedToolRunner:
         if tool_name == "connect_items":
             e = result["edge"]
             return result.get("message") or f"Connected {e['from_id']} -> {e['to_id']}"
+        if tool_name == "delete_items":
+            edges = result["removed_edges"]
+            return f"Deleted {', '.join(result['deleted_ids'])}; removed {edges} connection{'s' if edges != 1 else ''}"
         if tool_name == "strike_item":
             flagged = ", ".join(f["id"] for f in result["flagged_dependents"]) or "none"
             return f"Struck {result['struck']['id']}; flagged {flagged}"
@@ -116,8 +120,11 @@ class AuditedToolRunner:
             shapes_json: str = "",
             spans: list[str] | None = None,
             allow_duplicate: bool = False,
+            relation: str = "",
+            between: list[str] | None = None,
         ) -> dict:
-            """Add an item to the whiteboard.
+            """Add one item to the whiteboard. Every shape is its own item: "two
+            circles" is two calls with kind="ellipse", never one item describing both.
 
             kind is rectangle, ellipse, or diamond (a shape holding the title and
             body), text or bullet_list (written on the board without a box), note
@@ -127,6 +134,10 @@ class AuditedToolRunner:
 
             Use status="assumed" for low-stakes AI defaults, status="open" for
             decisions needing the user, or status="settled" for confirmed choices.
+
+            To position the item, pass between=[id_a, id_b] to put it between two
+            items, or near_id with relation left_of, right_of, above, or below.
+            Neighbors move aside to make room.
 
             For kind="bullet_list", put one entry per line in body.
             For kind="frame", add the items first, then pass their ids in spans.
@@ -155,6 +166,8 @@ class AuditedToolRunner:
                 "shapes_json": shapes_json,
                 "spans": spans or [],
                 "allow_duplicate": allow_duplicate,
+                "relation": relation,
+                "between": between or [],
             }
 
             def _call():
@@ -239,6 +252,22 @@ class AuditedToolRunner:
             )
 
         @function_tool
+        async def delete_items(item_ids: list[str]) -> dict:
+            """Remove one or more items from the whiteboard, with the arrows attached to them.
+
+            Use it when the user wants something gone or redrawn. Use strike_item
+            instead when they reject an idea that should stay visible, crossed out.
+            item_ids must be real ids (n1, n2, ...) from add_item or inspect_board.
+            """
+            args = {"item_ids": item_ids}
+            return await runner.run(
+                session_id,
+                "delete_items",
+                args,
+                lambda: runner.board.delete_items(session_id, item_ids),
+            )
+
+        @function_tool
         async def strike_item(item_id: str, intent: str, reason: str = "") -> dict:
             """Cross out an item and flag every downstream item that depends on it.
 
@@ -286,6 +315,7 @@ class AuditedToolRunner:
             add_item,
             update_item,
             connect_items,
+            delete_items,
             strike_item,
             inspect_board,
             export_decision_markdown,

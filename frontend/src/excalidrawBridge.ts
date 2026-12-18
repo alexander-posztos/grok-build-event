@@ -1,4 +1,5 @@
 import { layoutText } from "./cardLayout";
+import { placeRelative } from "./placement";
 import { convertToExcalidrawElements, getCommonBounds } from "@excalidraw/excalidraw";
 import { shapeBounds, sketchSkeletons } from "./sketch";
 import type { BoardEdge, BoardItem, ItemStatus } from "./types";
@@ -111,6 +112,8 @@ export function buildSceneElements(
   items: BoardItem[],
   edges: BoardEdge[],
   existingElements: readonly Record<string, any>[],
+  // Called with the id of every item that moved aside for a newly placed one.
+  onNudge?: (itemId: string) => void,
 ) {
   const userElements = existingElements.filter((el) => {
     const cd = el.customData as Record<string, unknown> | undefined;
@@ -160,6 +163,17 @@ export function buildSceneElements(
       if (horiz && vert) return true;
     }
     return false;
+  };
+
+  // Moves an already laid out item to make room for one placed next to it.
+  const nudge = (itemId: string, box: Box) => {
+    const from = placed.get(itemId)!;
+    const shift = (el: Record<string, any>) =>
+      el.customData?.boardItemId === itemId ? { ...el, x: el.x + box.x - from.x, y: el.y + box.y - from.y } : el;
+    skeletons.splice(0, skeletons.length, ...skeletons.map(shift));
+    preservedSketch.splice(0, preservedSketch.length, ...preservedSketch.map(shift));
+    placed.set(itemId, box);
+    onNudge?.(itemId);
   };
 
   items.forEach((item, index) => {
@@ -250,9 +264,17 @@ export function buildSceneElements(
     let x: number;
     let y: number;
     const saved = existingPos.get(item.id);
+    const relative =
+      !saved && item.placement?.relation
+        ? placeRelative({ w, h: height }, item.placement.relation, item.placement.ids ?? [], placed, { x: GAP_X, y: GAP_Y })
+        : undefined;
     if (saved) {
       x = saved.x;
       y = saved.y;
+    } else if (relative) {
+      x = relative.x;
+      y = relative.y;
+      relative.moved.forEach((box, id) => nudge(id, box));
     } else if (item.near_id && placed.has(item.near_id)) {
       const anchor = placed.get(item.near_id)!;
       x = anchor.x + anchor.w + GAP_X;

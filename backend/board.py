@@ -8,6 +8,8 @@ VALID_STATUSES = {"assumed", "open", "settled", "struck", "flagged"}
 VALID_KINDS = {"rectangle", "ellipse", "diamond", "text", "bullet_list", "note", "line", "frame", "sketch"}
 # A frame is drawn around the items it spans, a line runs between two of them.
 SPAN_KINDS = {"line", "frame"}
+# Where a new item goes relative to one existing item. "between" takes two.
+RELATIONS = {"left_of", "right_of", "above", "below"}
 
 # Primitive sketch shapes the frontend turns into native Excalidraw elements.
 # Boxes take x/y/width/height, connectors take x1/y1/x2/y2, text takes x/y/text.
@@ -129,6 +131,30 @@ class BoardService:
             raise BoardError("A line spans exactly two item ids, or none for a free divider line")
         return ids
 
+    def _resolve_placement(self, session_id, near_id, relation, between):
+        """Turns placement arguments into {"relation", "ids"} for the canvas layout, or {} for none."""
+        relation = (relation or "").strip()
+        if between:
+            if relation not in ("", "between"):
+                raise BoardError("Use either between or relation, not both")
+            refs, relation = list(between), "between"
+            if len(refs) != 2:
+                raise BoardError("between takes exactly two item ids")
+        elif relation:
+            if relation not in RELATIONS:
+                raise BoardError(f"relation must be one of {sorted(RELATIONS)}, or pass between=[id_a, id_b]")
+            refs = [near_id]
+        else:
+            return {}
+        role = "between id" if relation == "between" else "near_id"
+        anchors = [self._resolve_item(session_id, ref, role=role) for ref in refs]
+        if any(anchor["kind"] in SPAN_KINDS for anchor in anchors):
+            raise BoardError("Items are placed relative to shapes or text, not lines or frames")
+        ids = [anchor["id"] for anchor in anchors]
+        if len(set(ids)) != len(ids):
+            raise BoardError("between needs two different items")
+        return {"relation": relation, "ids": ids}
+
     def add_item(
         self,
         session_id,
@@ -142,6 +168,8 @@ class BoardService:
         depends_on=None,
         shapes=None,
         spans=None,
+        relation="",
+        between=None,
     ):
         self._require_session(session_id)
         if not title or not title.strip():
@@ -159,6 +187,9 @@ class BoardService:
         elif shapes:
             raise BoardError('shapes are only allowed with kind="sketch"')
         spans = self._resolve_spans(session_id, kind, spans)
+        placement = self._resolve_placement(session_id, near_id, relation, between)
+        if placement and spans:
+            raise BoardError("A line or frame follows the items it spans and cannot be placed")
 
         dep_items = [
             self._resolve_item(session_id, dep_id, role="depends_on id")
@@ -176,6 +207,7 @@ class BoardService:
             near_id=near_id.strip(),
             shapes=shapes or [],
             spans=spans,
+            placement=placement,
         )
 
         edges = []
@@ -240,6 +272,35 @@ class BoardService:
             )
         updated = self.store.update_item(session_id, item_id, **fields)
         return {"item": updated}
+
+    def delete_items(self, session_id, item_ids):
+        """Removes items from the board, with their arrows and the lines that ran to them.
+
+        Frames drop the deleted items and go away with their last one.
+        """
+        self._require_session(session_id)
+        if not item_ids:
+            raise BoardError("item_ids is required")
+        # Resolve everything first, so an unknown id leaves the board untouched.
+        doomed = {self._resolve_item(session_id, ref)["id"] for ref in item_ids}
+        deleted = set(doomed)
+        shrunk = {}
+        for item in self.store.list_items(session_id):
+            if item["id"] in deleted or not doomed.intersection(item["spans"]):
+                continue
+            left = [i for i in item["spans"] if i not in doomed]
+            if item["kind"] == "line" or not left:
+                deleted.add(item["id"])
+            else:
+                shrunk[item["id"]] = left
+        for frame_id, spans in shrunk.items():
+            self.store.update_item(session_id, frame_id, spans=spans)
+        ordered = [it["id"] for it in self.store.list_items(session_id) if it["id"] in deleted]
+        removed_edges = self.store.delete_items(session_id, ordered)
+        selected = self.store.get_session(session_id)["selected_ids"]
+        if deleted.intersection(selected):
+            self.store.set_selection(session_id, [i for i in selected if i not in deleted])
+        return {"deleted_ids": ordered, "removed_edges": removed_edges}
 
     def connect_items(self, session_id, from_id, to_id, label="", is_dependency=True):
         self._require_session(session_id)

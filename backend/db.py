@@ -31,6 +31,7 @@ class Store:
                     room_name TEXT NOT NULL,
                     title TEXT NOT NULL DEFAULT 'Untitled session',
                     selected_ids TEXT NOT NULL DEFAULT '[]',
+                    item_seq INTEGER NOT NULL DEFAULT 0,
                     created_at REAL NOT NULL
                 );
 
@@ -47,6 +48,7 @@ class Store:
                     flag_reason TEXT NOT NULL DEFAULT '',
                     shapes TEXT NOT NULL DEFAULT '[]',
                     spans TEXT NOT NULL DEFAULT '[]',
+                    placement TEXT NOT NULL DEFAULT '{}',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
                     PRIMARY KEY (session_id, id),
@@ -84,6 +86,10 @@ class Store:
                     conn.execute(
                         f"ALTER TABLE board_items ADD COLUMN {col} TEXT NOT NULL DEFAULT '[]'"
                     )
+            if "item_seq" not in {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}:
+                conn.execute("ALTER TABLE sessions ADD COLUMN item_seq INTEGER NOT NULL DEFAULT 0")
+            if "placement" not in cols:
+                conn.execute("ALTER TABLE board_items ADD COLUMN placement TEXT NOT NULL DEFAULT '{}'")
 
     def create_session(self, title="Untitled session", room_name=None):
         session_id = uuid.uuid4().hex[:10]
@@ -116,12 +122,19 @@ class Store:
             )
 
     def next_item_id(self, session_id):
+        """Hands out the next id from the session's counter, so a deleted item's id is never reused."""
         with self._connect() as conn:
-            count = conn.execute(
-                "SELECT COUNT(*) FROM board_items WHERE session_id = ?",
+            # Boards stored before the counter existed start from their highest item.
+            conn.execute(
+                """
+                UPDATE sessions SET item_seq = 1 + MAX(item_seq, COALESCE(
+                    (SELECT MAX(CAST(SUBSTR(id, 2) AS INTEGER)) FROM board_items WHERE session_id = sessions.id), 0))
+                WHERE id = ?
+                """,
                 (session_id,),
-            ).fetchone()[0]
-        return f"n{count + 1}"
+            )
+            seq = conn.execute("SELECT item_seq FROM sessions WHERE id = ?", (session_id,)).fetchone()[0]
+        return f"n{seq}"
 
     def add_item(
         self,
@@ -135,6 +148,7 @@ class Store:
         near_id="",
         shapes=None,
         spans=None,
+        placement=None,
     ):
         item_id = self.next_item_id(session_id)
         now = time.time()
@@ -143,8 +157,9 @@ class Store:
                 """
                 INSERT INTO board_items
                     (id, session_id, title, body, kind, status, recommendation,
-                     flip_condition, near_id, flag_reason, shapes, spans, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)
+                     flip_condition, near_id, flag_reason, shapes, spans, placement,
+                     created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)
                 """,
                 (
                     item_id,
@@ -158,6 +173,7 @@ class Store:
                     near_id,
                     json.dumps(shapes or []),
                     json.dumps(spans or []),
+                    json.dumps(placement or {}),
                     now,
                     now,
                 ),
@@ -168,6 +184,7 @@ class Store:
         item = dict(row)
         item["shapes"] = json.loads(item.get("shapes") or "[]")
         item["spans"] = json.loads(item.get("spans") or "[]")
+        item["placement"] = json.loads(item.get("placement") or "{}")
         return item
 
     def get_item(self, session_id, item_id):
@@ -205,6 +222,20 @@ class Store:
                 params,
             )
         return self.get_item(session_id, item_id)
+
+    def delete_items(self, session_id, item_ids):
+        """Deletes items together with every edge attached to them. Returns the removed edge count."""
+        marks = ", ".join("?" for _ in item_ids)
+        with self._connect() as conn:
+            removed_edges = conn.execute(
+                f"DELETE FROM board_edges WHERE session_id = ? AND (from_id IN ({marks}) OR to_id IN ({marks}))",
+                [session_id, *item_ids, *item_ids],
+            ).rowcount
+            conn.execute(
+                f"DELETE FROM board_items WHERE session_id = ? AND id IN ({marks})",
+                [session_id, *item_ids],
+            )
+        return removed_edges
 
     def add_edge(self, session_id, from_id, to_id, label="", is_dependency=True):
         edge_id = uuid.uuid4().hex[:8]

@@ -64,12 +64,17 @@ class ConnectionHub:
 def affected_item_ids(before, after):
     """Lists the items a tool call created or changed, by diffing board snapshots.
 
-    Works for any tool. New edges count as touching both endpoints, and deleted
-    items drop out because only items still on the board are reported.
+    Works for any tool. New edges count as touching both endpoints, a new item
+    placed relative to others counts as touching them because they may move
+    aside, and deleted items drop out because only items still on the board
+    are reported.
     """
     old_items = {it["id"]: it for it in (before or {}).get("items", [])}
     old_edges = {e["id"] for e in (before or {}).get("edges", [])}
     touched = {it["id"] for it in after["items"] if old_items.get(it["id"]) != it}
+    for item in after["items"]:
+        if item["id"] not in old_items:
+            touched.update((item.get("placement") or {}).get("ids", []))
     for edge in after["edges"]:
         if edge["id"] not in old_edges:
             touched.update((edge["from_id"], edge["to_id"]))
@@ -243,6 +248,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
             "add_item": lambda: board_service.add_item(session_id, **req.args),
             "update_item": lambda: board_service.update_item(session_id, **req.args),
             "connect_items": lambda: board_service.connect_items(session_id, **req.args),
+            "delete_items": lambda: board_service.delete_items(session_id, **req.args),
             "strike_item": lambda: board_service.strike_item(session_id, **req.args),
             "inspect_board": lambda: board_service.inspect_board(session_id),
             "export_decision_markdown": lambda: {"markdown": board_service.export_markdown(session_id)},

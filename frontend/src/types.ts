@@ -1,3 +1,5 @@
+import type { Relation } from "./placement";
+
 export type ItemStatus = "assumed" | "open" | "settled" | "struck" | "flagged";
 // "card" is the old name for "rectangle" and still appears on stored boards.
 export type ItemKind =
@@ -39,6 +41,8 @@ export interface BoardItem {
   shapes: SketchShape[];
   // Item ids a frame groups, or the two a line runs between.
   spans: string[];
+  // Where the item goes when it is first laid out, relative to the items in ids.
+  placement: { relation?: Relation; ids?: string[] };
   created_at: number;
   updated_at: number;
 }

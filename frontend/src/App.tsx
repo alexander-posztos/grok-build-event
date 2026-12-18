@@ -56,10 +56,13 @@ export default function App() {
 
   useEffect(() => {
     if (!board || !excalidrawAPI || !canvasReady) return;
-    const merged = buildSceneElements(board.items, board.edges, excalidrawAPI.getSceneElements());
+    const nudged: string[] = [];
+    const merged = buildSceneElements(board.items, board.edges, excalidrawAPI.getSceneElements(), (id) => nudged.push(id));
     excalidrawAPI.updateScene({ elements: merged });
 
-    const targets = cameraTargets(focusIdsRef.current, merged);
+    // Items pushed aside by a placement are framed with the ones the call touched.
+    const focus = focusIdsRef.current;
+    const targets = cameraTargets(focus.length ? [...focus, ...nudged] : [], merged);
     focusIdsRef.current = [];
     if (targets.length) excalidrawAPI.scrollToContent(targets, CAMERA_FIT);
   }, [board, excalidrawAPI, canvasReady]);

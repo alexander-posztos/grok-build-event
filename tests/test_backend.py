@@ -335,6 +335,7 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
         "add_item",
         "update_item",
         "connect_items",
+        "delete_items",
         "strike_item",
         "inspect_board",
         "export_decision_markdown",
@@ -465,3 +466,85 @@ def test_voice_sketch_corrections_and_clear_requests(tmp_path):
     assert not call("strike_item", item_id=item["id"], intent="cross_out")["error"]
     assert call("strike_item", item_id=item["id"], intent="cross_out")["error"]
     assert len(app.state.store.list_items(sid)) == 2
+
+
+def test_delete_items_removes_edges_spans_and_syncs_nothing_to_frame(tmp_path):
+    client, app = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+
+    def call(tool, **args):
+        return client.post(f"/api/sessions/{sid}/tools/{tool}", json={"args": args})
+
+    for title in ("A", "B", "C"):
+        call("add_item", title=title, kind="ellipse")
+    call("connect_items", from_id="n1", to_id="n2")
+    call("connect_items", from_id="n2", to_id="n3")
+    call("add_item", title="A to B", kind="line", spans=["n1", "n2"])
+    call("add_item", title="Group", kind="frame", spans=["n2", "n3"])
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "selection_changed", "selected_ids": ["n2", "n3"]})
+        # An unknown id fails the whole call and leaves the board alone.
+        assert call("delete_items", item_ids=["n2", "n9"]).status_code == 400
+        assert len(ws.receive_json()["board"]["items"]) == 5
+
+        res = call("delete_items", item_ids=["n2"])
+        # The line to the deleted item goes with it, the frame keeps its other member.
+        assert res.json()["result"] == {"deleted_ids": ["n2", "n4"], "removed_edges": 2}
+        sync = ws.receive_json()
+        assert sync["trigger"] == "delete_items"
+        assert [it["id"] for it in sync["board"]["items"]] == ["n1", "n3", "n5"]
+        assert sync["board"]["edges"] == []
+        assert sync["board"]["session"]["selected_ids"] == ["n3"]
+        # Only the frame that shrank is left to look at, never the deleted items.
+        assert sync["affected_ids"] == ["n5"]
+        assert sync["logs"][0]["result_summary"] == "Deleted n2, n4; removed 2 connections"
+
+        # A frame goes away with its last member, and nothing is left to frame.
+        call("delete_items", item_ids=["n3"])
+        sync = ws.receive_json()
+        assert [it["id"] for it in sync["board"]["items"]] == ["n1"]
+        assert sync["affected_ids"] == []
+
+    # A deleted id is never handed out again, so a retried delete cannot hit a newer item.
+    assert call("add_item", title="D").json()["result"]["item"]["id"] == "n6"
+
+    # The live agent tool takes the same list of ids.
+    tools = app.state.runner.build_tools(sid)
+    request = {"name": "delete_items", "arguments": json.dumps({"item_ids": ["n1", "n6"]})}
+    result = asyncio.run(run_tool(tools, request))
+    assert json.loads(result["output"])["deleted_ids"] == ["n1", "n6"]
+    assert app.state.store.list_items(sid) == []
+
+
+def test_between_and_relative_placement(tmp_path):
+    client, _ = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+
+    def call(**args):
+        return client.post(f"/api/sessions/{sid}/tools/add_item", json={"args": args})
+
+    call(title="Circle A", kind="ellipse")
+    call(title="Circle B", kind="ellipse")
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        # Anchors resolve by id or title, and the sync frames them since they may move aside.
+        item = call(title="Step", between=["n1", "circle b"]).json()["result"]["item"]
+        assert item["placement"] == {"relation": "between", "ids": ["n1", "n2"]}
+        assert ws.receive_json()["affected_ids"] == ["n1", "n2", "n3"]
+        item = call(title="Note", near_id="n3", relation="below").json()["result"]["item"]
+        assert item["placement"] == {"relation": "below", "ids": ["n3"]}
+        assert ws.receive_json()["affected_ids"] == ["n3", "n4"]
+
+    assert call(title="Plain").json()["result"]["item"]["placement"] == {}
+    for bad in (
+        {"between": ["n1"]},
+        {"between": ["n1", "n1"]},
+        {"between": ["n1", "n9"]},
+        {"relation": "below"},
+        {"near_id": "n1", "relation": "diagonal"},
+        {"between": ["n1", "n2"], "relation": "below"},
+    ):
+        assert call(title="Bad", **bad).status_code == 400, bad
+    assert len(client.get(f"/api/sessions/{sid}").json()["board"]["items"]) == 5
