@@ -45,6 +45,7 @@ test("redacts CLI flags, environment assignments, and credentials separated by w
   for (const value of [
     "MAZED_API_KEY private", "--api-key private", "my token private", {access_key: "private"},
     "password private", { clientSecret: "private" }, "api key private", "Authorization Basic private",
+    "my credential is private", "credentials private", "credentials: private",
   ]) assert.doesNotMatch(displayDetail(value), /private/);
   assert.equal(displayDetail("Voice credentials missing in backend."), "Voice credentials missing in backend.");
 });

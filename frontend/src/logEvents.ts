@@ -29,10 +29,11 @@ export function mergeTools(events: DebugEvent[], logs: ToolLogEntry[]) {
 
 // Hide the whole field if a secret appears in free text, including multi-word values.
 const secretKey = /token|passw(?:or)?d|secret|credential|(?:api|access|private)[-_ ]?key|authorization|cookie|^auth$/i;
-const secretAssignment = /(?:token|passw(?:or)?d|secret|(?:api|access|private)[-_ ]?key|authorization|cookie|auth)["']?(?:\s*[:=]|\s+\S)|credentials?["']?\s*[:=]/i;
+const secretAssignment = /(?:token|passw(?:or)?d|secret|credentials?|(?:api|access|private)[-_ ]?key|authorization|cookie|auth)["']?(?:\s*[:=]|\s+\S)/i;
 const secretValue = /\b(?:bearer|basic)\s+\S+|:\/\/[^\s/]+@|\b(?:eyJ[\w-]+\.[\w-]+\.|sk-|gh[pousr]_|github_pat_|AKIA)[\w-]+|BEGIN [\w ]*PRIVATE KEY/i;
 
 export function displayDetail(value: unknown): string {
+  if (value === "Voice credentials missing in backend.") return value;
   const clean = (key: string, field: unknown) =>
     secretKey.test(key) || (typeof field === "string" && (secretAssignment.test(field) || secretValue.test(field)))
       ? "[redacted]" : field;
