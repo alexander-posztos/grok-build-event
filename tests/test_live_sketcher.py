@@ -31,6 +31,36 @@ def test_merge_table_details_and_resolve_edges_once(sketch):
     assert all(l["args"]["source"] == "live_sketcher" and l["args"]["inference_ms"] == 150 for l in logs)
 
 
+def test_facts_keep_their_shape_status_placement_and_decisions(sketch):
+    facts = Facts(
+        items=[
+            {"title": "Customer", "kind": "ellipse", "icon": "user"},
+            {"title": "Checkout", "near": "Customer", "relation": "right_of", "status": "settled", "fill": "blue"},
+            {"title": "Single region", "kind": "note", "near": "Checkout", "relation": "below"},
+            {"title": "Odd", "kind": "hexagon", "status": "done", "near": "Nowhere", "relation": "inside", "fill": "pink"},
+            {"title": "Kafka", "kind": "queue"},
+            {"title": "SQLite"},
+        ],
+        decisions=[{"question": "Which database?", "options": ["Postgres", "SQLite"]}],
+        edges=[("Checkout", "Postgres", "writes")],
+    )
+    for _ in range(2):
+        asyncio.run(sketch.apply(sketch.snapshot(), facts, 1))
+    items = {it["title"]: it for it in sketch.runner.store.list_items(sketch.sid)}
+    assert len(items) == 8
+    assert (items["Kafka"]["kind"], items["Kafka"]["icon"]) == ("rectangle", "queue")
+    assert [items[t]["kind"] for t in ("Customer", "Checkout", "Single region", "Odd")] == ["ellipse", "rectangle", "note", "rectangle"]
+    assert (items["Checkout"]["status"], items["Checkout"]["fill"]) == ("settled", "#a5d8ff")
+    assert items["Checkout"]["placement"] == {"relation": "right_of", "ids": [items["Customer"]["id"]]}
+    assert (items["Odd"]["status"], items["Odd"]["fill"], items["Odd"]["placement"]) == ("assumed", "", {})
+    assert [items[t]["kind"] for t in ("Which database?", "Postgres", "SQLite")] == ["diamond", "option", "option"]
+    assert len(sketch.snapshot()["edges"]) == 3
+
+    # Saying it is decided settles the item that is already there.
+    asyncio.run(sketch.apply(sketch.snapshot(), Facts(items=[{"title": "customer", "status": "settled"}]), 1))
+    assert sketch.runner.store.get_item(sketch.sid, items["Customer"]["id"])["status"] == "settled"
+
+
 def hear(sketch, text, **fields):
     sketch.receive(None, {"type": "transcript.partial", "is_final": True, "text": text, **fields})
 
@@ -57,6 +87,36 @@ def test_buffer_locked_chunks_and_ignore_utterance_replay(sketch, monkeypatch):
     asyncio.run(run())
 
 
+def test_unfinished_sentence_waits_for_its_end(sketch, monkeypatch):
+    calls = []
+
+    async def extract(http, board, previous, speech):
+        calls.append(speech)
+        return Facts()
+
+    monkeypatch.setattr(live_sketcher, "extract", extract)
+
+    async def run():
+        hear(sketch, "So here is the plan for the checkout service. First, the web")
+        await sketch.worker
+        # A chunk without a sentence end is held whole, so "API" waits for "gateway".
+        hear(sketch, "shop sends the order to an API")
+        await sketch.worker
+        assert len(calls) == 1
+        hear(sketch, "gateway. The gateway forwards it")
+        await sketch.worker
+        hear(sketch, "to the order service", speech_final=False)
+        hear(sketch, "", speech_final=True)
+        await sketch.worker
+
+    asyncio.run(run())
+    assert calls == [
+        "So here is the plan for the checkout service.",
+        "First, the web shop sends the order to an API gateway.",
+        "The gateway forwards it to the order service",
+    ]
+
+
 @pytest.mark.parametrize("interrupt", ["pause", "edit", "canvas"])
 def test_stale_pass_cannot_draw(sketch, monkeypatch, interrupt):
     started, release = asyncio.Event(), asyncio.Event()
@@ -64,7 +124,7 @@ def test_stale_pass_cannot_draw(sketch, monkeypatch, interrupt):
     async def extract(http, board, previous, speech):
         if board["items"]:
             assert not previous
-            assert speech == "one two three four five six seven eight"
+            assert speech == "one two three four five six seven eight."
             return Facts(items=[{"title": "fresh"}])
         started.set()
         await release.wait()
@@ -73,7 +133,7 @@ def test_stale_pass_cannot_draw(sketch, monkeypatch, interrupt):
     monkeypatch.setattr(live_sketcher, "extract", extract)
 
     async def run():
-        hear(sketch, "one two three four five six seven eight")
+        hear(sketch, "one two three four five six seven eight.")
         await asyncio.wait_for(started.wait(), 1)
         worker = sketch.worker
         if interrupt == "canvas":

@@ -12,6 +12,8 @@ from livekit.plugins import mazed
 
 from backend.board import SPAN_KINDS, BoardError, fill_name
 from backend.live_sketcher import LiveSketcher, VOICE, key
+
+SHAPE_KINDS = {"rectangle", "ellipse", "diamond", "note", "option"}
 from backend.tools import TOOLS, inspect_board
 from backend.verify_loop import StepLimitReached, VerifyLoop, screen_status
 
@@ -255,7 +257,8 @@ class LiveSessionHost:
             return None
         name = key(args["title"])
         for item in self.sketcher.snapshot()["items"]:
-            if name and key(item["title"]) == name and item["kind"] == args.get("kind", "rectangle"):
+            # The scribe picks its own shape, so any two shapes with one title are the same thing.
+            if name and key(item["title"]) == name and {item["kind"], args.get("kind", "rectangle")} <= SHAPE_KINDS:
                 output = {"item": item, "message": "Already on board. Use update_item for any missing details."}
                 return {"output": json.dumps(output), "error": False}
 
