@@ -1,15 +1,14 @@
 import { Room, RoomEvent, Track } from "livekit-client";
 
+export type ScreenShareSurface = "monitor" | "window" | "browser" | "unknown";
+
 export interface CallCallbacks {
   onStatusChange: (status: "idle" | "connecting" | "connected" | "error", error?: string) => void;
-  onScreenShareChange: (sharing: boolean) => void;
+  onScreenShareChange: (surface: ScreenShareSurface | null) => void;
   onMicChange: (enabled: boolean) => void;
 }
 
-/**
- * Thin LiveKit Cloud media controller for mic audio, current-tab screen share,
- * and remote Percept-1 voice playback.
- */
+// LiveKit publishes and unpublishes tracks even when sharing stops via browser controls.
 export class LiveKitCall {
   private room: Room | null = null;
   private audioElements: HTMLAudioElement[] = [];
@@ -28,9 +27,17 @@ export class LiveKitCall {
       }
     });
 
+    room.on(RoomEvent.LocalTrackPublished, (pub) => {
+      if (pub.source !== Track.Source.ScreenShare) return;
+      const surface = pub.track?.mediaStreamTrack.getSettings().displaySurface;
+      cb.onScreenShareChange(
+        surface === "monitor" || surface === "window" || surface === "browser" ? surface : "unknown",
+      );
+    });
+
     room.on(RoomEvent.LocalTrackUnpublished, (pub) => {
       if (pub.source === Track.Source.ScreenShare) {
-        cb.onScreenShareChange(false);
+        cb.onScreenShareChange(null);
       }
     });
 
@@ -43,7 +50,7 @@ export class LiveKitCall {
         this.room = null;
       }
       cb.onStatusChange("idle");
-      cb.onScreenShareChange(false);
+      cb.onScreenShareChange(null);
       cb.onMicChange(false);
     });
 

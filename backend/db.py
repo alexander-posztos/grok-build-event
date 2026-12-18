@@ -45,6 +45,7 @@ class Store:
                     flip_condition TEXT NOT NULL DEFAULT '',
                     near_id TEXT NOT NULL DEFAULT '',
                     flag_reason TEXT NOT NULL DEFAULT '',
+                    shapes TEXT NOT NULL DEFAULT '[]',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
                     PRIMARY KEY (session_id, id),
@@ -75,6 +76,12 @@ class Store:
                 );
                 """
             )
+            # Databases created before the shapes column existed get it added here.
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(board_items)")}
+            if "shapes" not in cols:
+                conn.execute(
+                    "ALTER TABLE board_items ADD COLUMN shapes TEXT NOT NULL DEFAULT '[]'"
+                )
 
     def create_session(self, title="Untitled session", room_name=None):
         session_id = uuid.uuid4().hex[:10]
@@ -124,6 +131,7 @@ class Store:
         recommendation="",
         flip_condition="",
         near_id="",
+        shapes=None,
     ):
         item_id = self.next_item_id(session_id)
         now = time.time()
@@ -132,8 +140,8 @@ class Store:
                 """
                 INSERT INTO board_items
                     (id, session_id, title, body, kind, status, recommendation,
-                     flip_condition, near_id, flag_reason, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)
+                     flip_condition, near_id, flag_reason, shapes, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
                 """,
                 (
                     item_id,
@@ -145,11 +153,17 @@ class Store:
                     recommendation,
                     flip_condition,
                     near_id,
+                    json.dumps(shapes or []),
                     now,
                     now,
                 ),
             )
         return self.get_item(session_id, item_id)
+
+    def _decode_item(self, row):
+        item = dict(row)
+        item["shapes"] = json.loads(item.get("shapes") or "[]")
+        return item
 
     def get_item(self, session_id, item_id):
         with self._connect() as conn:
@@ -157,7 +171,7 @@ class Store:
                 "SELECT * FROM board_items WHERE session_id = ? AND id = ?",
                 (session_id, item_id),
             ).fetchone()
-        return dict(row) if row else None
+        return self._decode_item(row) if row else None
 
     def update_item(self, session_id, item_id, **fields):
         allowed = {
@@ -168,8 +182,11 @@ class Store:
             "recommendation",
             "flip_condition",
             "flag_reason",
+            "shapes",
         }
         updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
+        if "shapes" in updates:
+            updates["shapes"] = json.dumps(updates["shapes"])
         if not updates:
             return self.get_item(session_id, item_id)
         updates["updated_at"] = time.time()
@@ -210,7 +227,7 @@ class Store:
                 "SELECT * FROM board_items WHERE session_id = ? ORDER BY created_at ASC, id ASC",
                 (session_id,),
             ).fetchall()
-        return [dict(r) for r in rows]
+        return [self._decode_item(r) for r in rows]
 
     def list_edges(self, session_id):
         with self._connect() as conn:

@@ -1,6 +1,26 @@
 export type ItemStatus = "assumed" | "open" | "settled" | "struck" | "flagged";
 export type ItemKind = "card" | "note" | "bullet_list" | "sketch";
 
+// Validated by the backend; coordinates are local to the sketch, origin 0,0.
+export type SketchShape =
+  | {
+      type: "rectangle" | "ellipse" | "diamond";
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      label?: string;
+    }
+  | {
+      type: "arrow" | "line";
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      label?: string;
+    }
+  | { type: "text"; x: number; y: number; text: string };
+
 export interface BoardItem {
   id: string;
   session_id: string;
@@ -12,6 +32,7 @@ export interface BoardItem {
   flip_condition: string;
   near_id: string;
   flag_reason: string;
+  shapes: SketchShape[];
   created_at: number;
   updated_at: number;
 }

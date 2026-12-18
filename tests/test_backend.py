@@ -1,7 +1,10 @@
 """Focused tests for FastAPI backend, SQLite store, dependency ripple, and Mazed tools."""
 
+import asyncio
+import json
+
 from fastapi.testclient import TestClient
-from livekit.plugins.mazed._tools import tool_schemas
+from livekit.plugins.mazed._tools import run_tool, tool_schemas
 
 from backend.app import create_app
 
@@ -101,6 +104,151 @@ def test_session_board_ripple_audit_and_export(tmp_path):
         json={"args": {"title": "Orphan dep", "depends_on": ["n999"]}},
     )
     assert bad_dep.status_code == 400
+
+
+def test_sketch_shapes_validation_and_roundtrip(tmp_path):
+    client, _ = make_client(tmp_path)
+    session_id = client.post(
+        "/api/sessions", json={"title": "Sketches", "connect_voice": False}
+    ).json()["session"]["id"]
+
+    two_circles = [
+        {"type": "ellipse", "x": 0, "y": 0, "width": 80, "height": 80},
+        {"type": "ellipse", "x": 120, "y": 0, "width": 80, "height": 80},
+    ]
+    res = client.post(
+        f"/api/sessions/{session_id}/tools/add_item",
+        json={"args": {"title": "Two circles", "kind": "sketch", "shapes": two_circles}},
+    )
+    assert res.status_code == 200
+    item = res.json()["result"]["item"]
+    assert item["shapes"] == two_circles
+
+    # Shapes survive a board read, so the frontend can render native elements.
+    board = client.get(f"/api/sessions/{session_id}").json()["board"]
+    assert board["items"][0]["shapes"] == two_circles
+
+    # Architecture-style sketch with labeled boxes and arrows.
+    arch = [
+        {"type": "rectangle", "x": 0, "y": 0, "width": 140, "height": 60, "label": "UI"},
+        {"type": "rectangle", "x": 220, "y": 0, "width": 140, "height": 60, "label": "API"},
+        {"type": "arrow", "x1": 140, "y1": 30, "x2": 220, "y2": 30, "label": "REST"},
+        {"type": "text", "x": 0, "y": 100, "text": "v1 architecture"},
+    ]
+    res = client.post(
+        f"/api/sessions/{session_id}/tools/add_item",
+        json={"args": {"title": "Architecture", "kind": "sketch", "shapes": arch}},
+    )
+    assert res.status_code == 200
+
+    # A sketch without shapes, an unknown shape type, and shapes on a card all fail.
+    for bad_args in (
+        {"title": "Empty sketch", "kind": "sketch"},
+        {"title": "Bad type", "kind": "sketch", "shapes": [{"type": "blob", "x": 0, "y": 0}]},
+        {"title": "Missing coords", "kind": "sketch", "shapes": [{"type": "arrow", "x1": 0}]},
+        {"title": "Card with shapes", "kind": "card", "shapes": two_circles},
+    ):
+        bad = client.post(
+            f"/api/sessions/{session_id}/tools/add_item", json={"args": bad_args}
+        )
+        assert bad.status_code == 400, bad_args
+
+
+def test_mazed_sketch_and_connection_retry(tmp_path):
+    _, app = make_client(tmp_path)
+    session_id = app.state.store.create_session()["id"]
+    tools = app.state.runner.build_tools(session_id)
+
+    def call(name, **args):
+        return asyncio.run(run_tool(tools, {"name": name, "arguments": json.dumps(args)}))
+
+    sketch = {"title": "Circle", "kind": "sketch"}
+    assert call("add_item", **sketch, shapes_json="not json")["error"]
+    shapes = [{"type": "ellipse", "x": 0, "y": 0, "width": 60, "height": 60}]
+    result = call("add_item", **sketch, shapes_json=json.dumps(shapes))
+    circle = json.loads(result["output"])["item"]
+    assert circle["shapes"] == shapes
+    note = json.loads(call("add_item", title="Note")["output"])["item"]
+    error = call("connect_items", from_id="item_0", to_id="item_1")
+    assert error["error"] and circle["id"] in error["output"] and note["id"] in error["output"]
+    retry = call("connect_items", from_id=circle["id"], to_id=note["id"])
+    assert not retry["error"]
+    assert json.loads(retry["output"])["edge"]["from_id"] == circle["id"]
+
+
+def test_connect_items_recovery_and_dedupe(tmp_path):
+    client, _ = make_client(tmp_path)
+    session_id = client.post(
+        "/api/sessions", json={"title": "Connections", "connect_voice": False}
+    ).json()["session"]["id"]
+
+    a = client.post(
+        f"/api/sessions/{session_id}/tools/add_item",
+        json={"args": {"title": "User Interface"}},
+    ).json()["result"]["item"]["id"]
+    b = client.post(
+        f"/api/sessions/{session_id}/tools/add_item",
+        json={"args": {"title": "API Layer"}},
+    ).json()["result"]["item"]["id"]
+
+    # Invented ids fail loudly, and the error lists the real board for recovery.
+    bad = client.post(
+        f"/api/sessions/{session_id}/tools/connect_items",
+        json={"args": {"from_id": "item_0", "to_id": b}},
+    )
+    assert bad.status_code == 400
+    detail = bad.json()["detail"]
+    assert "item_0" in detail
+    assert f"{a}: User Interface" in detail
+    assert f"{b}: API Layer" in detail
+
+    # A unique title resolves to the real item, so near-miss calls still connect.
+    ok = client.post(
+        f"/api/sessions/{session_id}/tools/connect_items",
+        json={"args": {"from_id": "User Interface", "to_id": b, "label": "calls"}},
+    )
+    assert ok.status_code == 200
+    edge = ok.json()["result"]["edge"]
+    assert (edge["from_id"], edge["to_id"]) == (a, b)
+
+    # Retrying the same connection reuses the edge instead of stacking arrows.
+    again = client.post(
+        f"/api/sessions/{session_id}/tools/connect_items",
+        json={"args": {"from_id": a, "to_id": b}},
+    )
+    assert again.json()["result"]["edge"]["id"] == edge["id"]
+    board = client.get(f"/api/sessions/{session_id}").json()["board"]
+    assert len(board["edges"]) == 1
+
+    self_connect = client.post(
+        f"/api/sessions/{session_id}/tools/connect_items",
+        json={"args": {"from_id": a, "to_id": a}},
+    )
+    assert self_connect.status_code == 400
+
+    # The failed call is audited as an error, never as a success.
+    logs = client.get(f"/api/sessions/{session_id}/logs").json()["logs"]
+    failed = [l for l in logs if l["tool_name"] == "connect_items" and l["is_error"]]
+    assert len(failed) == 2
+
+    # Striking the upstream item flags the connected dependent.
+    strike = client.post(
+        f"/api/sessions/{session_id}/tools/strike_item",
+        json={"args": {"item_id": a, "reason": "UI cut from v1"}},
+    ).json()["result"]
+    assert {f["id"] for f in strike["flagged_dependents"]} == {b}
+
+
+def test_body_newline_normalization(tmp_path):
+    client, _ = make_client(tmp_path)
+    session_id = client.post(
+        "/api/sessions", json={"title": "Lists", "connect_voice": False}
+    ).json()["session"]["id"]
+    res = client.post(
+        f"/api/sessions/{session_id}/tools/add_item",
+        json={"args": {"title": "Steps", "kind": "bullet_list", "body": "one\\ntwo\\nthree"}},
+    )
+    assert res.json()["result"]["item"]["body"] == "one\ntwo\nthree"
 
 
 def test_websocket_sync_and_selection(tmp_path):

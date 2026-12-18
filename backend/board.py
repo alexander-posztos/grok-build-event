@@ -1,9 +1,68 @@
-"""Board operations, cross-out dependency ripple, and Markdown export."""
+"""Board operations, sketch shape validation, cross-out dependency ripple, and Markdown export."""
 
+import json
+import math
 from collections import deque
 
 VALID_STATUSES = {"assumed", "open", "settled", "struck", "flagged"}
 VALID_KINDS = {"card", "note", "bullet_list", "sketch"}
+
+# Primitive sketch shapes the frontend turns into native Excalidraw elements.
+# Boxes take x/y/width/height, connectors take x1/y1/x2/y2, text takes x/y/text.
+BOX_TYPES = {"rectangle", "ellipse", "diamond"}
+CONNECTOR_TYPES = {"arrow", "line"}
+SHAPE_TYPES = BOX_TYPES | CONNECTOR_TYPES | {"text"}
+
+SHAPES_HELP = (
+    'Each shape is an object with a "type" of rectangle, ellipse, diamond, arrow, line, or text. '
+    "Boxes need numeric x, y, width, height and may carry a label. "
+    "Arrows and lines need numeric x1, y1, x2, y2 and may carry a label. "
+    "Text needs numeric x, y and a text string. Coordinates are local to the sketch, starting at 0,0."
+)
+
+
+def parse_shapes_json(shapes_json):
+    """Parses the agent-supplied shapes JSON string into a list, with a helpful error."""
+    if not shapes_json or not shapes_json.strip():
+        return []
+    try:
+        shapes = json.loads(shapes_json)
+    except json.JSONDecodeError as exc:
+        raise BoardError(f"shapes must be valid JSON (a list of shape objects): {exc}. {SHAPES_HELP}")
+    return shapes
+
+
+def validate_shapes(shapes):
+    if not isinstance(shapes, list) or not shapes:
+        raise BoardError(f"shapes must be a non-empty list of shape objects. {SHAPES_HELP}")
+    for i, shape in enumerate(shapes):
+        if not isinstance(shape, dict):
+            raise BoardError(f"Shape {i} must be an object. {SHAPES_HELP}")
+        kind = shape.get("type")
+        if not isinstance(kind, str) or kind not in SHAPE_TYPES:
+            raise BoardError(f"Shape {i} has unknown type {kind!r}. {SHAPES_HELP}")
+        if not isinstance(shape.get("label", ""), str):
+            raise BoardError(f"Shape {i} needs a string label")
+        if kind in BOX_TYPES:
+            required = ("x", "y", "width", "height")
+        elif kind in CONNECTOR_TYPES:
+            required = ("x1", "y1", "x2", "y2")
+        else:
+            required = ("x", "y")
+            if not isinstance(shape.get("text"), str) or not shape["text"].strip():
+                raise BoardError(f"Text shape {i} needs a non-empty text string. {SHAPES_HELP}")
+        for field in required:
+            value = shape.get(field)
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise BoardError(f"Shape {i} ({kind}) needs numeric {field!r}. {SHAPES_HELP}")
+        if kind in BOX_TYPES and min(shape["width"], shape["height"]) <= 0:
+            raise BoardError(f"Shape {i} needs positive width and height")
+    return shapes
+
+
+def normalize_text(value, kind):
+    """Turns literal backslash-n sequences from the model into real newlines."""
+    return value.replace("\\n", "\n").strip()
 
 
 class BoardError(ValueError):
@@ -22,6 +81,28 @@ class BoardService:
             raise BoardError(f"Unknown session: {session_id}")
         return session
 
+    def _resolve_item(self, session_id, ref, role="item_id"):
+        """Resolves an agent-supplied reference to a real item, by id or unique title.
+
+        Unknown references raise an error that lists the actual board so the
+        agent can recover on the next call without a separate inspect_board.
+        """
+        ref = (ref or "").strip()
+        if not ref:
+            raise BoardError(f"{role} is required")
+        item = self.store.get_item(session_id, ref)
+        if item:
+            return item
+        items = self.store.list_items(session_id)
+        title_matches = [it for it in items if it["title"].lower() == ref.lower()]
+        if len(title_matches) == 1:
+            return title_matches[0]
+        listing = "; ".join(f"{it['id']}: {it['title']}" for it in items) or "board is empty"
+        raise BoardError(
+            f"Unknown {role} {ref!r}. Nothing was changed. Use an existing item id "
+            f"(current board: {listing})."
+        )
+
     def add_item(
         self,
         session_id,
@@ -33,6 +114,7 @@ class BoardService:
         flip_condition="",
         near_id="",
         depends_on=None,
+        shapes=None,
     ):
         self._require_session(session_id)
         if not title or not title.strip():
@@ -42,28 +124,34 @@ class BoardService:
         if kind not in VALID_KINDS:
             raise BoardError(f"kind must be one of {sorted(VALID_KINDS)}")
 
-        dep_ids = list(depends_on or [])
-        for dep_id in dep_ids:
-            if not self.store.get_item(session_id, dep_id):
-                raise BoardError(f"Unknown dependency item: {dep_id}")
+        if kind == "sketch":
+            shapes = validate_shapes(shapes)
+        elif shapes:
+            raise BoardError('shapes are only allowed with kind="sketch"')
+
+        dep_items = [
+            self._resolve_item(session_id, dep_id, role="depends_on id")
+            for dep_id in (depends_on or [])
+        ]
 
         item = self.store.add_item(
             session_id=session_id,
             title=title.strip(),
-            body=body.strip(),
+            body=normalize_text(body, kind),
             kind=kind,
             status=status,
             recommendation=recommendation.strip(),
             flip_condition=flip_condition.strip(),
             near_id=near_id.strip(),
+            shapes=shapes or [],
         )
 
         edges = []
-        for dep_id in dep_ids:
+        for dep in dep_items:
             edges.append(
                 self.store.add_edge(
                     session_id,
-                    from_id=dep_id,
+                    from_id=dep["id"],
                     to_id=item["id"],
                     label="depends on",
                     is_dependency=True,
@@ -80,11 +168,11 @@ class BoardService:
         status=None,
         recommendation=None,
         flip_condition=None,
+        shapes=None,
     ):
         self._require_session(session_id)
-        existing = self.store.get_item(session_id, item_id)
-        if not existing:
-            raise BoardError(f"Unknown item: {item_id}")
+        existing = self._resolve_item(session_id, item_id)
+        item_id = existing["id"]
         if status is not None and status != "":
             if status == "struck":
                 raise BoardError("Use strike_item to cross out an item so dependents are flagged")
@@ -95,7 +183,7 @@ class BoardService:
         if title and title.strip():
             fields["title"] = title.strip()
         if body is not None and body != "":
-            fields["body"] = body.strip()
+            fields["body"] = normalize_text(body, existing["kind"])
         if status:
             fields["status"] = status
             if status in {"settled", "assumed", "open"}:
@@ -104,31 +192,49 @@ class BoardService:
             fields["recommendation"] = recommendation.strip()
         if flip_condition is not None and flip_condition != "":
             fields["flip_condition"] = flip_condition.strip()
+        if shapes is not None:
+            if existing["kind"] != "sketch":
+                raise BoardError('shapes are only allowed with kind="sketch"')
+            fields["shapes"] = validate_shapes(shapes)
 
         updated = self.store.update_item(session_id, item_id, **fields)
         return {"item": updated}
 
     def connect_items(self, session_id, from_id, to_id, label="", is_dependency=True):
         self._require_session(session_id)
-        if not self.store.get_item(session_id, from_id):
-            raise BoardError(f"Unknown from_id: {from_id}")
-        if not self.store.get_item(session_id, to_id):
-            raise BoardError(f"Unknown to_id: {to_id}")
+        source = self._resolve_item(session_id, from_id, role="from_id")
+        target = self._resolve_item(session_id, to_id, role="to_id")
+        if source["id"] == target["id"]:
+            raise BoardError("from_id and to_id must be different items")
+
+        # Retries after a transient failure should not pile up duplicate arrows.
+        for edge in self.store.list_edges(session_id):
+            if edge["from_id"] == source["id"] and edge["to_id"] == target["id"]:
+                return {
+                    "edge": edge,
+                    "message": f"Already connected {source['id']} -> {target['id']}",
+                }
+
         edge = self.store.add_edge(
             session_id,
-            from_id=from_id,
-            to_id=to_id,
+            from_id=source["id"],
+            to_id=target["id"],
             label=label.strip(),
             is_dependency=is_dependency,
         )
-        return {"edge": edge}
+        return {
+            "edge": edge,
+            "message": (
+                f"Connected {source['id']} ({source['title']}) -> "
+                f"{target['id']} ({target['title']})"
+            ),
+        }
 
     def strike_item(self, session_id, item_id, reason=""):
         """Strike an item and propagate flagged state to downstream dependency nodes."""
         self._require_session(session_id)
-        target = self.store.get_item(session_id, item_id)
-        if not target:
-            raise BoardError(f"Unknown item: {item_id}")
+        target = self._resolve_item(session_id, item_id)
+        item_id = target["id"]
 
         strike_reason = reason.strip() or f"Crossed out {item_id}"
         struck = self.store.update_item(

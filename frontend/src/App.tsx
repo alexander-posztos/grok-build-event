@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Excalidraw } from "@excalidraw/excalidraw";
+import { Excalidraw, getCommonBounds } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import { buildSceneElements, extractSelectedBoardIds } from "./excalidrawBridge";
 import { LiveKitCall } from "./livekitCall";
+import type { ScreenShareSurface } from "./livekitCall";
 import type { BoardState, ToolLogEntry } from "./types";
 
 type DrawerTab = "none" | "items" | "logs";
@@ -15,6 +16,25 @@ const STATUS_LABEL: Record<string, string> = {
   struck: "STRUCK",
 };
 
+const SHARE_LABEL: Record<ScreenShareSurface, string> = {
+  monitor: "Sharing Screen",
+  window: "Sharing Window",
+  browser: "Sharing Tab",
+  unknown: "Sharing",
+};
+
+// Reserve space for the drawing toolbar and the call controls.
+function hiddenItems(ids: string[], elements: readonly any[], state: any) {
+  const zoom = state.zoom.value;
+  return ids.filter((id) => {
+    const parts = elements.filter((el) => !el.isDeleted && el.customData?.boardItemId === id);
+    if (!parts.length) return false;
+    const [left, top, right, bottom] = getCommonBounds(parts);
+    return (left + state.scrollX) * zoom < 0 || (right + state.scrollX) * zoom > state.width ||
+      (top + state.scrollY) * zoom < 64 || (bottom + state.scrollY) * zoom > state.height - 72;
+  });
+}
+
 export default function App() {
   const [excalidrawAPI, setExcalidrawAPI] = useState<any>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -23,7 +43,9 @@ export default function App() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [callStatus, setCallStatus] = useState<"idle" | "connecting" | "connected" | "error">("idle");
   const [micEnabled, setMicEnabled] = useState(false);
-  const [screenSharing, setScreenSharing] = useState(false);
+  const [canvasReady, setCanvasReady] = useState(false);
+  const [shareSurface, setShareSurface] = useState<ScreenShareSurface | null>(null);
+  const [offscreenIds, setOffscreenIds] = useState<string[]>([]);
   const [drawer, setDrawer] = useState<DrawerTab>("none");
   const [exportMarkdown, setExportMarkdown] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -33,22 +55,19 @@ export default function App() {
   const lastSelectionKey = useRef<string>("");
   const initializedRef = useRef(false);
   const exportCloseRef = useRef<HTMLButtonElement | null>(null);
-
-  const syncCanvas = useCallback(
-    (nextBoard: BoardState) => {
-      if (!excalidrawAPI) return;
-      const existing = excalidrawAPI.getSceneElements() || [];
-      const merged = buildSceneElements(nextBoard.items, nextBoard.edges, existing);
-      excalidrawAPI.updateScene({ elements: merged });
-    },
-    [excalidrawAPI],
-  );
+  const knownItemIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (board && excalidrawAPI) {
-      syncCanvas(board);
-    }
-  }, [board, excalidrawAPI, syncCanvas]);
+    if (!board || !excalidrawAPI || !canvasReady) return;
+    const merged = buildSceneElements(board.items, board.edges, excalidrawAPI.getSceneElements());
+    excalidrawAPI.updateScene({ elements: merged });
+
+    const ids = board.items.map((item) => item.id);
+    const added = ids.filter((id) => !knownItemIdsRef.current.has(id));
+    knownItemIdsRef.current = new Set(ids);
+    const hidden = hiddenItems(added, merged, excalidrawAPI.getAppState());
+    if (hidden.length) setOffscreenIds((cur) => [...new Set([...cur, ...hidden])]);
+  }, [board, excalidrawAPI, canvasReady]);
 
   const connectWebSocket = useCallback((sid: string) => {
     if (wsRef.current) {
@@ -142,7 +161,7 @@ export default function App() {
             fetch(`/api/sessions/${activeSid}/stop`, { method: "POST" }).catch(() => {});
           }
         },
-        onScreenShareChange: setScreenSharing,
+        onScreenShareChange: setShareSurface,
         onMicChange: setMicEnabled,
       });
     } catch (err) {
@@ -161,7 +180,7 @@ export default function App() {
     }
     setCallStatus("idle");
     setMicEnabled(false);
-    setScreenSharing(false);
+    setShareSurface(null);
   };
 
   const handleToggleMic = async () => {
@@ -172,16 +191,25 @@ export default function App() {
 
   const handleToggleShare = async () => {
     try {
-      const next = !screenSharing;
-      await callRef.current.toggleScreenShare(next);
-      setScreenSharing(next);
+      await callRef.current.toggleScreenShare(!shareSurface);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Screen share cancelled");
+      const dismissed = err instanceof DOMException && err.name === "NotAllowedError";
+      if (!dismissed) {
+        setErrorMsg(err instanceof Error ? err.message : "Screen share failed");
+      }
     }
   };
 
   const handleBoardChange = useCallback(
     (elements: readonly any[], appState: any) => {
+      // Excalidraw emits its first change after loading its initial scene.
+      if (!canvasReady) setCanvasReady(true);
+
+      if (offscreenIds.length) {
+        const hidden = hiddenItems(offscreenIds, elements, appState);
+        if (hidden.length !== offscreenIds.length) setOffscreenIds(hidden);
+      }
+
       const nextIds = extractSelectedBoardIds(elements, appState.selectedElementIds || {});
       const key = nextIds.join(",");
       if (key !== lastSelectionKey.current) {
@@ -192,7 +220,7 @@ export default function App() {
         }
       }
     },
-    [],
+    [canvasReady, offscreenIds],
   );
 
   const sendCrossOut = async (itemId: string) => {
@@ -275,6 +303,25 @@ export default function App() {
     }, 80);
   };
 
+  // Only reframe the canvas when the user asks to see new items.
+  const handleRevealNew = () => {
+    if (excalidrawAPI) {
+      const targets = (excalidrawAPI.getSceneElements() || []).filter((el: any) =>
+        offscreenIds.includes(String(el.customData?.boardItemId ?? "")),
+      );
+      if (targets.length > 0) {
+        excalidrawAPI.scrollToContent(targets, {
+          fitToViewport: true,
+          canvasOffsets: { top: 80, bottom: 88, left: 16, right: 16 },
+          maxZoom: excalidrawAPI.getAppState().zoom.value,
+          animate: true,
+          duration: 300,
+        });
+      }
+    }
+    setOffscreenIds([]);
+  };
+
   const handleExport = async () => {
     if (!sessionId) return;
     const res = await fetch(`/api/sessions/${sessionId}/export`);
@@ -319,8 +366,8 @@ export default function App() {
             <button className={`btn ${micEnabled ? "btn-active" : ""}`} onClick={handleToggleMic}>
               {micEnabled ? "Mic On" : "Mic Muted"}
             </button>
-            <button className={`btn ${screenSharing ? "btn-active" : ""}`} onClick={handleToggleShare}>
-              {screenSharing ? "Sharing Tab" : "Share Tab"}
+            <button className={`btn ${shareSurface ? "btn-active" : ""}`} onClick={handleToggleShare}>
+              {shareSurface ? SHARE_LABEL[shareSurface] : "Share Screen"}
             </button>
             <button className="btn btn-danger" onClick={handleHangUp}>
               Hang Up
@@ -339,6 +386,12 @@ export default function App() {
         {items.length === 0 && (
           <button className="btn" onClick={handleLoadSample}>
             Load Sample
+          </button>
+        )}
+
+        {offscreenIds.length > 0 && (
+          <button className="btn btn-reveal" onClick={handleRevealNew}>
+            Show {offscreenIds.length} new
           </button>
         )}
 

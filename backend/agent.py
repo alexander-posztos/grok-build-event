@@ -7,7 +7,7 @@ from livekit import rtc
 from livekit.agents import ToolError, function_tool
 from livekit.plugins import mazed
 
-from backend.board import BoardError
+from backend.board import BoardError, parse_shapes_json
 
 SYSTEM_INSTRUCTIONS = """You are a sharp, collaborative thinking partner on a shared Excalidraw whiteboard.
 This is a natural back-and-forth conversation, not an interview or questionnaire. Keep your voice turns short and direct.
@@ -18,7 +18,12 @@ Core rules:
 3. Whenever you surface an open decision, recommend one clear choice and state the condition that would flip your recommendation.
 4. Draw and write live when it clarifies the discussion (cards, notes, bullet_list, sketch) and connect dependent items with connect_items so the board tracks what relies on what.
 5. When the user explicitly rejects an item while pointing, circling, or speaking ("not this one", "drop this", "cross this out"), call inspect_board if unsure of the ID, then call strike_item on it so dependent notes are automatically flagged, and explain briefly what changed while keeping unrelated parts intact. Never strike an item when the user only points to ask about or explain it.
-6. Stay quiet when the user is thinking out loud. If they ask "where were we", give a concise spoken recap of what is settled and what is still open."""
+6. Stay quiet when the user is thinking out loud. If they ask "where were we", give a concise spoken recap of what is settled and what is still open.
+
+Using the board tools correctly:
+- Item ids look like n1, n2, n3 and are returned by every add_item call and by inspect_board. Only ever pass ids you got from a tool result. Never guess, invent, or derive an id, and never pass a title where an id is expected.
+- If a tool call returns an error, the board did not change. Fix the arguments (the error lists the real ids) and retry before saying anything. Never tell the user something is done when the tool call failed.
+- To draw, use kind="sketch" with shapes_json describing real shapes. "Two circles" means two ellipse shapes. An architecture diagram means one box per component, a text label per box (or box labels), and arrow shapes between them. Never describe a drawing in title or body text instead of drawing it."""
 
 
 def mint_livekit_token(room_name, identity, name=None):
@@ -77,7 +82,7 @@ class AuditedToolRunner:
             return f"Updated {it['id']} ({it['status']}): {it['title']}"
         if tool_name == "connect_items":
             e = result["edge"]
-            return f"Connected {e['from_id']} -> {e['to_id']}"
+            return result.get("message") or f"Connected {e['from_id']} -> {e['to_id']}"
         if tool_name == "strike_item":
             flagged = ", ".join(f["id"] for f in result["flagged_dependents"]) or "none"
             return f"Struck {result['struck']['id']}; flagged {flagged}"
@@ -100,12 +105,21 @@ class AuditedToolRunner:
             flip_condition: str = "",
             near_id: str = "",
             depends_on: list[str] | None = None,
+            shapes_json: str = "",
         ) -> dict:
             """Add a card, note, bullet_list, or sketch to the whiteboard.
 
             Use status="assumed" for low-stakes AI defaults, status="open" for
             decisions needing the user (include recommendation and flip_condition),
             or status="settled" for confirmed choices.
+
+            For kind="bullet_list", put one entry per line in body.
+            For kind="sketch", shapes_json is required: a JSON array of shapes
+            drawn as real, editable Excalidraw elements. Shape objects:
+            {"type":"rectangle"|"ellipse"|"diamond","x":0,"y":0,"width":120,"height":80,"label":"optional"},
+            {"type":"arrow"|"line","x1":0,"y1":0,"x2":100,"y2":0,"label":"optional"},
+            {"type":"text","x":0,"y":0,"text":"..."}. Coordinates are local to
+            the sketch and start at 0,0.
             """
             args = {
                 "title": title,
@@ -116,13 +130,15 @@ class AuditedToolRunner:
                 "flip_condition": flip_condition,
                 "near_id": near_id,
                 "depends_on": depends_on or [],
+                "shapes_json": shapes_json,
             }
-            return await runner.run(
-                session_id,
-                "add_item",
-                args,
-                lambda: runner.board.add_item(session_id, **args),
-            )
+
+            def _call():
+                shapes = parse_shapes_json(shapes_json)
+                call_args = {k: v for k, v in args.items() if k != "shapes_json"}
+                return runner.board.add_item(session_id, shapes=shapes or None, **call_args)
+
+            return await runner.run(session_id, "add_item", args, _call)
 
         @function_tool
         async def update_item(
@@ -164,7 +180,11 @@ class AuditedToolRunner:
             label: str = "",
             is_dependency: bool = True,
         ) -> dict:
-            """Connect two whiteboard items with an arrow. Set is_dependency=True when to_id depends on from_id."""
+            """Connect two whiteboard items with an arrow. Set is_dependency=True when to_id depends on from_id.
+
+            from_id and to_id must be real item ids (n1, n2, ...) returned by
+            add_item or inspect_board, never invented ids or titles.
+            """
             args = {
                 "from_id": from_id,
                 "to_id": to_id,
