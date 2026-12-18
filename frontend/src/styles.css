@@ -387,6 +387,30 @@ body,
   max-width: 420px;
 }
 
+.crossed-out summary {
+  cursor: pointer;
+  font-size: 13px;
+  padding: 6px 0;
+}
+
+.board-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  bottom: 130px;
+  max-width: min(420px, calc(100vw - 56px));
+  box-shadow: var(--shadow);
+}
+
+.board-notice button {
+  padding: 0 4px;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 19px;
+}
+
 .debug-logs {
   background: white;
   width: min(390px, calc(100vw - 28px));

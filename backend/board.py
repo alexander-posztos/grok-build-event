@@ -11,12 +11,12 @@ SPAN_KINDS = {"line", "frame"}
 
 # Primitive sketch shapes the frontend turns into native Excalidraw elements.
 # Boxes take x/y/width/height, connectors take x1/y1/x2/y2, text takes x/y/text.
-BOX_TYPES = {"rectangle", "ellipse", "diamond"}
+BOX_TYPES = {"rectangle", "ellipse", "diamond", "cylinder"}
 CONNECTOR_TYPES = {"arrow", "line"}
 SHAPE_TYPES = BOX_TYPES | CONNECTOR_TYPES | {"text"}
 
 SHAPES_HELP = (
-    'Each shape is an object with a "type" of rectangle, ellipse, diamond, arrow, line, or text. '
+    'Each shape is an object with a "type" of rectangle, ellipse, diamond, cylinder, arrow, line, or text. '
     "Boxes need numeric x, y, width, height and may carry a label. "
     "Arrows and lines need numeric x1, y1, x2, y2 and may carry a label. "
     "Text needs numeric x, y and a text string. Coordinates are local to the sketch, starting at 0,0."
@@ -45,6 +45,8 @@ def validate_shapes(shapes):
             raise BoardError(f"Shape {i} has unknown type {kind!r}. {SHAPES_HELP}")
         if not isinstance(shape.get("label", ""), str):
             raise BoardError(f"Shape {i} needs a string label")
+        if not isinstance(shape.get("show_label", False), bool):
+            raise BoardError(f"Shape {i} needs a boolean show_label")
         if kind in BOX_TYPES:
             required = ("x", "y", "width", "height")
         elif kind in CONNECTOR_TYPES:
@@ -68,7 +70,10 @@ def normalize_text(value, kind):
 
 
 class BoardError(ValueError):
-    pass
+    def __init__(self, message, *, notice=None):
+        super().__init__(message)
+        # Only send deliberately user-facing text outside the debug panel.
+        self.notice = notice
 
 
 class BoardService:
@@ -228,6 +233,11 @@ class BoardService:
         if spans is not None:
             fields["spans"] = self._resolve_spans(session_id, existing["kind"], spans, own_id=item_id)
 
+        if all(existing[key] == value for key, value in fields.items()):
+            raise BoardError(
+                "No change. These values already match the item. Inspect it before retrying.",
+                notice="Nothing changed. Those values already match the item.",
+            )
         updated = self.store.update_item(session_id, item_id, **fields)
         return {"item": updated}
 
@@ -236,7 +246,10 @@ class BoardService:
         source = self._resolve_item(session_id, from_id, role="from_id")
         target = self._resolve_item(session_id, to_id, role="to_id")
         if source["id"] == target["id"]:
-            raise BoardError("from_id and to_id must be different items")
+            raise BoardError(
+                "from_id and to_id must be different items. Do not redraw the sketch.",
+                notice="Choose two separate items to connect.",
+            )
 
         # Retries after a transient failure should not pile up duplicate arrows.
         for edge in self.store.list_edges(session_id):
@@ -266,6 +279,8 @@ class BoardService:
         self._require_session(session_id)
         target = self._resolve_item(session_id, item_id)
         item_id = target["id"]
+        if target["status"] == "struck":
+            raise BoardError("Item already crossed out.", notice="That item is already crossed out.")
 
         strike_reason = reason.strip() or f"Crossed out {item_id}"
         struck = self.store.update_item(
@@ -328,6 +343,7 @@ class BoardService:
                 "flip_condition": it["flip_condition"],
                 "flag_reason": it["flag_reason"],
                 "spans": it["spans"],
+                **({"shapes": it["shapes"]} if it["kind"] == "sketch" else {}),
             }
             for it in board["items"]
         ]

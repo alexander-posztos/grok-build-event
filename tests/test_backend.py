@@ -428,3 +428,40 @@ def test_mute_all_silences_percept_until_resumed(tmp_path):
     client.post(f"/api/sessions/{sid}/pause", json={"paused": False})
     asyncio.run(speak())
     assert percept.calls[3:] == [SYSTEM_INSTRUCTIONS]
+
+
+def test_voice_sketch_corrections_and_clear_requests(tmp_path):
+    client, app = make_client(tmp_path)
+    sid = app.state.store.create_session()["id"]
+    tools = app.state.runner.build_tools(sid)
+
+    def call(name, **args):
+        return asyncio.run(run_tool(tools, {"name": name, "arguments": json.dumps(args)}))
+
+    shape = {"type": "cylinder", "x": 200, "y": 100, "width": 100, "height": 100}
+    args = {"kind": "sketch", "shapes_json": json.dumps([shape])}
+    title = "Connecting Cylinder"
+    item = json.loads(call("add_item", title=title, **args)["output"])["item"]
+    assert item["shapes"] == [shape]
+    inspected = json.loads(call("inspect_board")["output"])
+    assert inspected["items"][0]["shapes"] == [shape]
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        for tool, params in [
+            ("update_item", {"item_id": item["id"], "title": title}),
+            ("add_item", {"title": title + " Fixed", **args}),
+            ("strike_item", {"item_id": item["id"], "intent": "clear", "reason": "Remove all items"}),
+            ("connect_items", {"from_id": item["id"], "to_id": item["id"]}),
+        ]:
+            assert call(tool, **params)["error"]
+            event = ws.receive_json()
+            assert event["affected_ids"] == []
+            assert event["board"]["items"] == [item]
+            assert event["logs"][0]["is_error"]
+            assert event["logs"][0]["result"]["notice"]
+
+    assert not call("add_item", title=title, **args, allow_duplicate=True)["error"]
+    assert not call("strike_item", item_id=item["id"], intent="cross_out")["error"]
+    assert call("strike_item", item_id=item["id"], intent="cross_out")["error"]
+    assert len(app.state.store.list_items(sid)) == 2

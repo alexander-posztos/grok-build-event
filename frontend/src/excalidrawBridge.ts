@@ -1,6 +1,7 @@
 import { layoutText } from "./cardLayout";
 import { convertToExcalidrawElements, getCommonBounds } from "@excalidraw/excalidraw";
-import type { BoardEdge, BoardItem, ItemStatus, SketchShape } from "./types";
+import { shapeBounds, sketchSkeletons } from "./sketch";
+import type { BoardEdge, BoardItem, ItemStatus } from "./types";
 
 const STATUS_STYLE: Record<
   ItemStatus,
@@ -102,111 +103,6 @@ function strikeLine(itemId: string, x: number, y: number, w: number, h: number, 
   };
 }
 
-const SKETCH_TITLE_OFFSET = 30;
-const SKETCH_STROKE = "#1e293b";
-
-// Local-coordinate bounding box of a sketch's shapes.
-function shapeBounds(shapes: SketchShape[]) {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  const grow = (x: number, y: number) => {
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  };
-  for (const s of shapes) {
-    if ("x1" in s) {
-      grow(s.x1, s.y1);
-      grow(s.x2, s.y2);
-    } else if (s.type === "text") {
-      grow(s.x, s.y);
-      grow(s.x + s.text.length * 9, s.y + 24);
-    } else {
-      grow(s.x, s.y);
-      grow(s.x + s.width, s.y + s.height);
-    }
-  }
-  if (minX === Infinity) {
-    minX = minY = 0;
-    maxX = maxY = 100;
-  }
-  return { minX, minY, maxX, maxY };
-}
-
-// Skeleton elements for one sketch: a small title line plus the agent's shapes,
-// all tagged with the item id and version so sync can tell them apart later.
-function sketchSkeletons(item: BoardItem, ox: number, oy: number, bounds: ReturnType<typeof shapeBounds>) {
-  const tag = { boardItemId: item.id };
-  const out: Record<string, any>[] = [
-    {
-      type: "text",
-      id: `sketch-${item.id}-title`,
-      x: ox,
-      y: oy,
-      text: item.title,
-      fontSize: 13,
-      fontFamily: 2,
-      strokeColor: "#64748b",
-      customData: { ...tag, sketchSource: JSON.stringify([item.title, item.shapes]) },
-    },
-  ];
-  // Normalize so the drawing starts at the item origin even if the agent used
-  // coordinates that do not start at 0,0.
-  ox -= bounds.minX;
-  const sy = oy + SKETCH_TITLE_OFFSET - bounds.minY;
-  item.shapes.forEach((s, i) => {
-    const id = `sketch-${item.id}-${i}`;
-    if ("x1" in s) {
-      out.push({
-        type: s.type,
-        id,
-        x: ox + s.x1,
-        y: sy + s.y1,
-        points: [
-          [0, 0],
-          [s.x2 - s.x1, s.y2 - s.y1],
-        ],
-        strokeColor: SKETCH_STROKE,
-        strokeWidth: 1.5,
-        customData: tag,
-        // Excalidraw skeletons only support labels on arrows, not plain lines.
-        ...(s.label && s.type === "arrow" ? { label: { text: s.label, fontSize: 13 } } : {}),
-      });
-    } else if (s.type === "text") {
-      out.push({
-        type: "text",
-        id,
-        x: ox + s.x,
-        y: sy + s.y,
-        text: s.text,
-        fontSize: 15,
-        fontFamily: 2,
-        strokeColor: SKETCH_STROKE,
-        customData: tag,
-      });
-    } else {
-      out.push({
-        type: s.type,
-        id,
-        x: ox + s.x,
-        y: sy + s.y,
-        width: s.width,
-        height: s.height,
-        strokeColor: SKETCH_STROKE,
-        backgroundColor: "transparent",
-        strokeWidth: 1.5,
-        roughness: 1,
-        customData: tag,
-        ...(s.label ? { label: { text: s.label, fontSize: 14 } } : {}),
-      });
-    }
-  });
-  return out;
-}
-
 /**
  * Merges canonical backend board items/edges into Excalidraw elements while preserving
  * user-drawn freehand shapes and any positions the user already dragged on the canvas.
@@ -273,10 +169,9 @@ export function buildSceneElements(
     if (item.kind === "sketch" && item.shapes && item.shapes.length > 0) {
       const b = shapeBounds(item.shapes);
       let w = b.maxX - b.minX;
-      let h = b.maxY - b.minY + SKETCH_TITLE_OFFSET;
+      let h = b.maxY - b.minY;
       const prior = (generatedByItem.get(item.id) || []).filter((el) => !el.customData?.isStrikeOverlay);
-      const title = prior.find((el) => el.id === `sketch-${item.id}-title`);
-      const sameVersion = title?.customData?.sketchSource === JSON.stringify([item.title, item.shapes]);
+      const sameVersion = prior[0]?.customData?.sketchSource === JSON.stringify(item.shapes);
 
       let ox: number;
       let oy: number;

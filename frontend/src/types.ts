@@ -6,12 +6,13 @@ export type ItemKind =
 // Validated by the backend; coordinates are local to the sketch, origin 0,0.
 export type SketchShape =
   | {
-      type: "rectangle" | "ellipse" | "diamond";
+      type: "rectangle" | "ellipse" | "diamond" | "cylinder";
       x: number;
       y: number;
       width: number;
       height: number;
       label?: string;
+      show_label?: boolean;
     }
   | {
       type: "arrow" | "line";
@@ -20,6 +21,7 @@ export type SketchShape =
       x2: number;
       y2: number;
       label?: string;
+      show_label?: boolean;
     }
   | { type: "text"; x: number; y: number; text: string };
 

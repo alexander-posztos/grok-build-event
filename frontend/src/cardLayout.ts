@@ -1,4 +1,5 @@
 import type { BoardItem } from "./types";
+import { isShapeCaption } from "./sketch";
 
 const measure = document.createElement("canvas").getContext("2d")!;
 
@@ -53,8 +54,9 @@ export function layoutText(item: BoardItem, inner: number) {
     y += Math.ceil(value.split("\n").length * size * 1.3);
   }
 
-  add(item.title, 19, "#0f172a", 0);
-  add(item.body, 15, "#1e293b", 8, item.kind === "bullet_list");
+  const shape = ["ellipse", "rectangle", "diamond"].includes(item.kind);
+  if (!shape || !isShapeCaption(item.title)) add(item.title, 19, "#0f172a", 0);
+  add(item.body, 15, "#1e293b", blocks.length ? 8 : 0, item.kind === "bullet_list");
   if (item.recommendation) {
     add("RECOMMENDATION", 12, "#475569", 14);
     add(item.recommendation, 15, "#0f172a", 3);
@@ -65,5 +67,5 @@ export function layoutText(item: BoardItem, inner: number) {
   }
   add(item.flag_reason, 15, "#9a3412", 12);
 
-  return { height: y, width: Math.max(...blocks.map(block => block.width)), blocks };
+  return { height: y, width: Math.max(0, ...blocks.map(block => block.width)), blocks };
 }

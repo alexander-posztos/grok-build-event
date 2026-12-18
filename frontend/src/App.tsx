@@ -44,6 +44,7 @@ export default function App() {
   const [drawer, setDrawer] = useState<DrawerTab>("none");
   const [exportMarkdown, setExportMarkdown] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const callRef = useRef<LiveKitCall>(new LiveKitCall());
@@ -89,6 +90,11 @@ export default function App() {
       if (ws !== wsRef.current) return;
       const msg = JSON.parse(event.data);
       if (msg.type === "board_sync") {
+        // Only a live tool result carries a notice. Never replay errors from history.
+        const latest = msg.logs?.[0] as ToolLogEntry | undefined;
+        const message = latest?.result?.notice;
+        if (latest?.is_error && typeof message === "string") setNotice(message);
+        else if (msg.affected_ids?.length) setNotice(null);
         focusIdsRef.current = msg.affected_ids || [];
         setBoard(msg.board);
         receiveLogs(msg.logs);
@@ -149,6 +155,12 @@ export default function App() {
   useEffect(() => {
     if (errorMsg) record("session", errorMsg, true);
   }, [errorMsg, record]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 5500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
     if (callStatus === "connecting") record("session", "Connecting voice…");
@@ -360,6 +372,8 @@ export default function App() {
   };
 
   const items = board?.items || [];
+  const activeItems = items.filter(item => item.status !== "struck");
+  const crossedOut = items.filter(item => item.status === "struck");
   const selectedItem = selectedIds.length === 1 ? items.find((i) => i.id === selectedIds[0]) : null;
 
   return (
@@ -451,7 +465,7 @@ export default function App() {
           className={`btn btn-icon ${drawer === "items" ? "btn-active" : ""}`}
           onClick={() => setDrawer(drawer === "items" ? "none" : "items")}
           aria-expanded={drawer === "items"}
-          {...tip("Board items")}
+          {...tip(`Board items (${activeItems.length})`)}
         >
           <Icon name="list" />
         </button>
@@ -480,7 +494,7 @@ export default function App() {
       {drawer === "items" && (
         <aside className="side-drawer" aria-label="Board items">
           <div className="drawer-header">
-            <span>Board Items ({items.length})</span>
+            <span>Board Items ({activeItems.length})</span>
             <button className="btn" onClick={() => setDrawer("none")}>
               Close
             </button>
@@ -489,7 +503,7 @@ export default function App() {
             {items.length === 0 ? (
               <span className="item-meta">No items yet. Start a call or load the sample board.</span>
             ) : (
-              items.map((item) => (
+              activeItems.map((item) => (
                 <div className="board-list-item" key={item.id}>
                   <div className="board-list-top">
                     <span>
@@ -521,6 +535,17 @@ export default function App() {
                 </div>
               ))
             )}
+            {crossedOut.length > 0 && (
+              <details className="crossed-out">
+                <summary>Crossed out ({crossedOut.length})</summary>
+                {crossedOut.map(item => (
+                  <div className="board-list-item" key={item.id}>
+                    <s>{item.id} · {item.title}</s>
+                    {item.flag_reason && <div className="item-meta">{item.flag_reason}</div>}
+                  </div>
+                ))}
+              </details>
+            )}
           </div>
         </aside>
       )}
@@ -550,6 +575,12 @@ export default function App() {
         </div>
       )}
 
+      {notice && !errorMsg && (
+        <div className="toast-error board-notice" role="status">
+          {notice}
+          <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button>
+        </div>
+      )}
       {errorMsg && (
         <div className="toast-error" role="alert">
           {displayDetail(errorMsg)}

@@ -15,7 +15,14 @@ Treat this as a natural discussion, not an interview, and keep replies short and
 Assume easy-to-undo details yourself on the board, and only ask the user about consequential choices.
 Draw and update the board whenever it helps clarify the conversation, referring to what you see on their screen.
 Use the shape the user asks for, or the one that fits: a diamond for a decision, an ellipse for a goal or an actor, a rectangle for a step or component, plain text or a bullet_list for whiteboard notes, and a frame to group related items.
-Never mention internal IDs or tool names aloud, and only say a board change happened after the tool call succeeds."""
+Never mention internal IDs or tool names aloud. Act first, then check the returned state against
+the request before confirming. For corrections, inspect the board if the result is unclear.
+If the available tools cannot do exactly what was asked, say so briefly and offer a concrete
+alternative. Never promise a future change or claim an unchanged result was a fix.
+Crossing out keeps an item visible. Never use it to erase, clear, or replace drawings.
+Never add a duplicate or a 'fixed' copy as a workaround for an edit.
+Keep sketches unlabeled unless the user requests text or names things in a diagram.
+For cylinders, use kind="sketch" with type="cylinder". A box with a shape name inside is not a drawing of it."""
 
 
 def mint_livekit_token(room_name, identity, name=None):
@@ -56,7 +63,10 @@ class AuditedToolRunner:
             result = fn()
         except Exception as exc:
             message = str(exc) if isinstance(exc, (BoardError, TypeError)) else "Tool execution failed"
-            await self._record(session_id, tool_name, args, started, before, {"error": message}, message)
+            notice = getattr(exc, "notice", None) or "Board action failed. Try again."
+            await self._record(
+                session_id, tool_name, args, started, before, {"error": message, "notice": notice}, message
+            )
             if isinstance(exc, BoardError):
                 raise ToolError(message) from exc
             raise
@@ -105,12 +115,15 @@ class AuditedToolRunner:
             depends_on: list[str] | None = None,
             shapes_json: str = "",
             spans: list[str] | None = None,
+            allow_duplicate: bool = False,
         ) -> dict:
             """Add an item to the whiteboard.
 
             kind is rectangle, ellipse, or diamond (a shape holding the title and
             body), text or bullet_list (written on the board without a box), note
             (a sticky note), line, frame, or sketch.
+            Generic shape titles like "Circle 1" stay in the list. Put such a name
+            in body as well only if the user explicitly wants it on the shape.
 
             Use status="assumed" for low-stakes AI defaults, status="open" for
             decisions needing the user, or status="settled" for confirmed choices.
@@ -122,10 +135,13 @@ class AuditedToolRunner:
             Use connect_items instead when one item depends on the other.
             For kind="sketch", shapes_json is required (never describe a drawing
             in text): a JSON array of real editable Excalidraw shapes:
-            {"type":"rectangle"|"ellipse"|"diamond","x":0,"y":0,"width":120,"height":80,"label":"optional"},
+            {"type":"rectangle"|"ellipse"|"diamond"|"cylinder","x":0,"y":0,"width":120,"height":80},
             {"type":"arrow"|"line","x1":0,"y1":0,"x2":100,"y2":0,"label":"optional"},
             {"type":"text","x":0,"y":0,"text":"..."}. Coordinates are local to
-            the sketch and start at 0,0.
+            the sketch and start at 0,0. The title is for the board list only.
+            Use label for meaningful names, omit generic shape names and numbers.
+            Set show_label=true if the user explicitly requests a generic label.
+            Set allow_duplicate only when the user explicitly wants another identical sketch.
             """
             args = {
                 "title": title,
@@ -138,11 +154,20 @@ class AuditedToolRunner:
                 "depends_on": depends_on or [],
                 "shapes_json": shapes_json,
                 "spans": spans or [],
+                "allow_duplicate": allow_duplicate,
             }
 
             def _call():
                 shapes = parse_shapes_json(shapes_json)
-                call_args = {k: v for k, v in args.items() if k != "shapes_json"}
+                if kind == "sketch" and shapes and not allow_duplicate:
+                    for item in runner.store.list_items(session_id):
+                        if (item["status"] != "struck" and item["shapes"] == shapes
+                                and item["near_id"] == near_id.strip()):
+                            raise BoardError(
+                                f"Sketch {item['id']} already has these shapes. Do not copy it to make an edit.",
+                                notice="That drawing is already on the board.",
+                            )
+                call_args = {k: v for k, v in args.items() if k not in {"shapes_json", "allow_duplicate"}}
                 return runner.board.add_item(session_id, shapes=shapes or None, **call_args)
 
             return await runner.run(session_id, "add_item", args, _call)
@@ -157,7 +182,8 @@ class AuditedToolRunner:
             flip_condition: str = "",
             spans: list[str] | None = None,
         ) -> dict:
-            """Update an existing whiteboard item's text or status.
+            """Update an existing whiteboard item's text or status. Renaming a sketch
+            only changes its list entry, never its position or geometry.
 
             item_id must be a real id (n1, n2, ...) from add_item or inspect_board.
             For a frame or line, spans replaces the full list of item ids it spans.
@@ -213,19 +239,27 @@ class AuditedToolRunner:
             )
 
         @function_tool
-        async def strike_item(item_id: str, reason: str = "") -> dict:
+        async def strike_item(item_id: str, intent: str, reason: str = "") -> dict:
             """Cross out an item and flag every downstream item that depends on it.
 
-            Only call when the user explicitly rejects an item, not when they
-            merely point at or ask about it. item_id must be a real id (n1, n2, ...)
-            from add_item or inspect_board.
+            Set intent to the user's goal: "reject" or "cross_out". This leaves the
+            drawing visible. Never substitute this for deleting, clearing or editing.
             """
-            args = {"item_id": item_id, "reason": reason}
+            args = {"item_id": item_id, "intent": intent, "reason": reason}
+
+            def _call():
+                if intent not in {"reject", "cross_out"}:
+                    raise BoardError(
+                        "Crossing out leaves the item visible. It cannot erase or edit it.",
+                        notice="Crossing out keeps drawings visible. The board is unchanged.",
+                    )
+                return runner.board.strike_item(session_id, item_id, reason=reason)
+
             return await runner.run(
                 session_id,
                 "strike_item",
                 args,
-                lambda: runner.board.strike_item(session_id, item_id, reason=reason),
+                _call,
             )
 
         @function_tool
