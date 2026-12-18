@@ -8,7 +8,7 @@ from livekit import rtc
 from livekit.agents import ToolError, function_tool
 from livekit.plugins import mazed
 
-from backend.board import BoardError, parse_shapes_json
+from backend.board import SPAN_KINDS, BoardError, parse_shapes_json
 
 SYSTEM_INSTRUCTIONS = """You are a collaborative thinking partner on a shared Excalidraw whiteboard.
 Treat this as a natural discussion, not an interview, and keep replies short and conversational.
@@ -365,13 +365,31 @@ PAUSE_INSTRUCTIONS = """The user has paused the conversation with Mute All and c
 Stay completely silent until this paragraph is removed. Say nothing, never check in or ask whether they are still there, and call no tools."""
 
 
+RESUME_INSTRUCTIONS = """The user just unmuted after pausing with Mute All. In one short sentence, pick up exactly where the conversation left off, or ask whether to continue with the current open point. Do not greet them again or recap the board.
+
+Current board:
+{board}"""
+
+
+# The decision state Percept-1 needs to resume, one line per item, grouped by status.
+def board_snapshot(board):
+    lines = [
+        f"- {status}: {it['title']}" + (f" ({' '.join(it['body'].split())})" if it["body"].strip() else "")
+        for status in ("settled", "open", "flagged", "assumed")
+        for it in board["items"]
+        if it["status"] == status and it["kind"] not in SPAN_KINDS
+    ]
+    return "\n".join(lines) or "(empty)"
+
+
 class LiveSessionHost:
     """Manages an in-process LiveKit room + Mazed PerceptSession for a session."""
 
-    def __init__(self, session_id, room_name, tools):
+    def __init__(self, session_id, room_name, tools, board):
         self.session_id = session_id
         self.room_name = room_name
         self.tools = tools
+        self.board = board
         self.room = None
         self.percept = None
         self.paused = False
@@ -401,8 +419,10 @@ class LiveSessionHost:
 
     # Mute All. Percept-1 has no pause control and checks in after a long silence on its own,
     # so the pause instructions are backed by interrupts: one now, and one for every reply it
-    # still starts while paused (see _on_active_speakers).
+    # still starts while paused (see _on_active_speakers). Unpausing drops the check-in Percept-1
+    # has queued and starts a resume turn grounded in the current board instead.
     async def set_paused(self, paused):
+        resuming = self.paused and not paused
         self.paused = paused
         if not self.percept:
             return
@@ -410,6 +430,10 @@ class LiveSessionHost:
         await self.percept.update_instructions(SYSTEM_INSTRUCTIONS + pause)
         if paused:
             await self.percept.interrupt()
+        elif resuming:
+            board = board_snapshot(self.board.inspect_board(self.session_id))
+            await self.percept.interrupt()
+            await self.percept.generate_reply(instructions=RESUME_INSTRUCTIONS.format(board=board))
 
     def _on_active_speakers(self, speakers):
         if self.paused and self.percept and any(p.identity.startswith("percept-1-") for p in speakers):

@@ -156,7 +156,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
         try:
             user_token = mint_livekit_token(room_name, f"user-{session_id}", name="User")
             tools = runner.build_tools(session_id)
-            host = LiveSessionHost(session_id, room_name, tools)
+            host = LiveSessionHost(session_id, room_name, tools, board_service)
             await host.start()
             live_hosts[session_id] = host
 

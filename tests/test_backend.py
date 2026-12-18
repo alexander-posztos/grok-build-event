@@ -408,11 +408,17 @@ def test_mute_all_silences_percept_until_resumed(tmp_path):
         async def interrupt(self):
             self.calls.append("interrupt")
 
+        async def generate_reply(self, instructions=None):
+            self.calls.append(("reply", instructions))
+
     client, app = make_client(tmp_path)
     sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
     assert client.post(f"/api/sessions/{sid}/pause", json={"paused": True}).json() == {"paused": False}
+    board = app.state.board
+    board.add_item(sid, title="Live group vote", body="Team votes openly", status="open")
+    board.add_item(sid, title="Paper ballots", status="struck")
 
-    host = LiveSessionHost(sid, "room", [])
+    host = LiveSessionHost(sid, "room", [], board)
     percept = host.percept = FakePercept()
     app.state.live_hosts[sid] = host
     speaking = [SimpleNamespace(identity="percept-1-abc")]
@@ -427,9 +433,18 @@ def test_mute_all_silences_percept_until_resumed(tmp_path):
     asyncio.run(speak())
     assert percept.calls[2:] == ["interrupt"]
 
+    # Unpausing restores the instructions and resumes the conversation from the board.
     client.post(f"/api/sessions/{sid}/pause", json={"paused": False})
     asyncio.run(speak())
-    assert percept.calls[3:] == [SYSTEM_INSTRUCTIONS]
+    assert percept.calls[3:5] == [SYSTEM_INSTRUCTIONS, "interrupt"]
+    kind, instructions = percept.calls[5]
+    assert kind == "reply" and "- open: Live group vote (Team votes openly)" in instructions
+    assert "Paper ballots" not in instructions
+    assert len(percept.calls) == 6
+
+    # A redundant unpause does not start another turn.
+    client.post(f"/api/sessions/{sid}/pause", json={"paused": False})
+    assert percept.calls[6:] == [SYSTEM_INSTRUCTIONS]
 
 
 def test_voice_sketch_corrections_and_clear_requests(tmp_path):
