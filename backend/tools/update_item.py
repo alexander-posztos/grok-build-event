@@ -1,8 +1,16 @@
-"""update_item changes an item's text, status or spans in place."""
+"""update_item changes an item's text, status, kind, sketch shapes or spans in place."""
 
 from livekit.agents import function_tool
 
-from backend.board import VALID_STATUSES, BoardError, normalize_text, validate_shapes
+from backend.board import (
+    SPAN_KINDS,
+    VALID_KINDS,
+    VALID_STATUSES,
+    BoardError,
+    normalize_text,
+    parse_shapes_json,
+    validate_shapes,
+)
 
 
 def operate(
@@ -16,6 +24,7 @@ def operate(
     flip_condition=None,
     shapes=None,
     spans=None,
+    kind=None,
 ):
     board.require_session(session_id)
     existing = board.resolve_item(session_id, item_id)
@@ -27,10 +36,24 @@ def operate(
             raise BoardError(f"status must be one of {sorted(VALID_STATUSES)}")
 
     fields = {}
+    # Shape kinds swap freely. Lines and frames follow their spans, so they keep their kind.
+    new_kind = existing["kind"]
+    if kind:
+        new_kind = "rectangle" if kind == "card" else kind
+        if new_kind not in VALID_KINDS:
+            raise BoardError(f"kind must be one of {sorted(VALID_KINDS)}")
+        if new_kind != existing["kind"]:
+            if SPAN_KINDS & {new_kind, existing["kind"]}:
+                raise BoardError("Lines and frames cannot change kind, and nothing can become one. Delete and add it instead.")
+            if new_kind == "sketch" and shapes is None:
+                raise BoardError("Turning an item into a sketch needs shapes_json")
+            fields["kind"] = new_kind
+            if existing["kind"] == "sketch":
+                fields["shapes"] = []
     if title and title.strip():
         fields["title"] = title.strip()
     if body is not None and body != "":
-        fields["body"] = normalize_text(body, existing["kind"])
+        fields["body"] = normalize_text(body, new_kind)
     if status:
         fields["status"] = status
         if status in {"settled", "assumed", "open"}:
@@ -40,7 +63,7 @@ def operate(
     if flip_condition is not None and flip_condition != "":
         fields["flip_condition"] = flip_condition.strip()
     if shapes is not None:
-        if existing["kind"] != "sketch":
+        if new_kind != "sketch":
             raise BoardError('shapes are only allowed with kind="sketch"')
         fields["shapes"] = validate_shapes(shapes)
     # Replaces the whole list, so a frame can take in items added after it.
@@ -71,11 +94,16 @@ def build(runner, session_id):
         recommendation: str = "",
         flip_condition: str = "",
         spans: list[str] | None = None,
+        kind: str = "",
+        shapes_json: str = "",
     ) -> dict:
-        """Update an existing whiteboard item's text or status. Renaming a sketch
-        only changes its list entry, never its position or geometry.
+        """Update an existing whiteboard item's text, status, kind, or drawing in
+        place. Renaming a sketch only changes its list entry, never its geometry.
 
         item_id must be a real id (n1, n2, ...) from add_item or inspect_board.
+        kind switches the shape between rectangle, ellipse, diamond, text,
+        bullet_list, note, and sketch. shapes_json replaces a sketch's shapes,
+        in the same format as add_item, and is required to turn an item into a sketch.
         For a frame or line, spans replaces the full list of item ids it spans.
         """
         args = {
@@ -86,6 +114,8 @@ def build(runner, session_id):
             "recommendation": recommendation,
             "flip_condition": flip_condition,
             "spans": spans or [],
+            "kind": kind,
+            "shapes_json": shapes_json,
         }
         return await runner.run(
             session_id,
@@ -101,6 +131,8 @@ def build(runner, session_id):
                 recommendation=recommendation if recommendation != "" else None,
                 flip_condition=flip_condition if flip_condition != "" else None,
                 spans=spans or None,
+                kind=kind or None,
+                shapes=parse_shapes_json(shapes_json) if shapes_json.strip() else None,
             ),
         )
 

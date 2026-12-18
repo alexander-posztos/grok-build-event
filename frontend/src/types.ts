@@ -41,8 +41,9 @@ export interface BoardItem {
   shapes: SketchShape[];
   // Item ids a frame groups, or the two a line runs between.
   spans: string[];
-  // Where the item goes when it is first laid out, relative to the items in ids.
-  placement: { relation?: Relation; ids?: string[] };
+  // Where the item goes when it is first laid out, relative to the items in ids. move_item and
+  // arrange_items stamp it with at, so the canvas lays the item out again.
+  placement: { relation?: Relation; ids?: string[]; at?: number };
   created_at: number;
   updated_at: number;
 }

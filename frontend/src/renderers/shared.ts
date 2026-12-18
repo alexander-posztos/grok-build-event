@@ -12,11 +12,11 @@ export type SceneContext = {
   preserved: Skeleton[];
   // This item's elements from the previous sync.
   prior: Skeleton[];
+  // True when move_item or arrange_items moved the item since its prior elements were drawn.
+  moved: boolean;
   // Picks the item's spot (where the user left it, its placement, near_id, or the default
   // grid), records it in placed and returns its top-left corner.
   place: (w: number, h: number) => { x: number; y: number };
-  // The default grid spot for the item, moved down until it overlaps nothing.
-  grid: (w: number, h: number) => { x: number; y: number };
   // Frames are sized and filled after conversion: frame element id to box, member item id to frame element id.
   frameBoxes: Map<string, Box>;
   frameOf: Map<string, string>;

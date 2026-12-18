@@ -1,9 +1,10 @@
-"""Shared board vocabulary: kinds, statuses, sketch shape validation and the item lookups every tool uses.
+"""Shared board vocabulary: kinds, statuses, sketch shape validation, the item lookups every tool uses and repositioning.
 
 The operations themselves live one per module in backend/tools."""
 
 import json
 import math
+import time
 
 VALID_STATUSES = {"assumed", "open", "settled", "struck", "flagged"}
 VALID_KINDS = {"rectangle", "ellipse", "diamond", "text", "bullet_list", "note", "line", "frame", "sketch"}
@@ -166,3 +167,14 @@ class BoardService:
         if len(set(ids)) != len(ids):
             raise BoardError("between needs two different items")
         return {"relation": relation, "ids": ids}
+
+    def reposition(self, session_id, item, placement):
+        """Lays an existing item out again by a resolved placement, for move_item and arrange_items.
+
+        The "at" stamp tells the canvas that the spot it drew the item at no longer counts.
+        """
+        if item["spans"]:
+            raise BoardError("Lines and frames follow the items they span and cannot be moved on their own")
+        if item["id"] in placement["ids"]:
+            raise BoardError("An item cannot be placed relative to itself")
+        return self.store.update_item(session_id, item["id"], placement={**placement, "at": time.time()})

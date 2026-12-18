@@ -420,6 +420,9 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
         "connect_items",
         "disconnect_items",
         "delete_items",
+        "move_item",
+        "arrange_items",
+        "clear_board",
         "strike_item",
         "draw_freehand",
         "inspect_board",
@@ -791,3 +794,114 @@ def test_mazed_draw_freehand_tool(tmp_path):
         ("underline", "n1", [], "#e03131"),
         ("", "", [[0, 0], [40, 12.5]], "#0a0"),
     ]
+
+
+def test_move_and_arrange_restamp_placements(tmp_path):
+    client, _ = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+
+    def call(tool, **args):
+        return client.post(f"/api/sessions/{sid}/tools/{tool}", json={"args": args})
+
+    for title in ("A", "B", "C", "D", "E"):
+        call("add_item", title=title)
+    call("add_item", title="Group", kind="frame", spans=["n1", "n2"])
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        moved = call("move_item", item_id="E", near_id="n1", relation="below").json()["result"]["item"]
+        assert moved["placement"]["relation"] == "below" and moved["placement"]["ids"] == ["n1"]
+        # The anchor is framed too, since it may move aside.
+        assert ws.receive_json()["affected_ids"] == ["n1", "n5"]
+        # Moving to the same spot again restamps it, so the canvas lays it out again.
+        again = call("move_item", item_id="n5", near_id="n1", relation="below").json()["result"]["item"]
+        assert again["placement"]["at"] > moved["placement"]["at"]
+        ws.receive_json()
+        assert call("move_item", item_id="n5", between=["n1", "n2"]).json()["result"]["item"]["placement"]["relation"] == "between"
+        ws.receive_json()
+
+        result = call("arrange_items", item_ids=["n1", "n2", "n3", "n4", "n5"], layout="grid").json()["result"]
+        placements = [(it["placement"].get("relation"), it["placement"].get("ids")) for it in result["items"]]
+        # Three columns: the first row runs right, the second sits under it. n1 stays put.
+        assert placements == [
+            (None, None), ("right_of", ["n1"]), ("right_of", ["n2"]), ("below", ["n1"]), ("below", ["n2"]),
+        ]
+        assert ws.receive_json()["logs"][0]["result_summary"] == "Arranged n1, n2, n3, n4, n5 in a grid"
+        column = call("arrange_items", item_ids=["n3", "n1", "n3"], layout="column").json()["result"]
+        # Repeats collapse, and the first item keeps whatever placement it had.
+        assert [it["id"] for it in column["items"]] == ["n3", "n1"]
+        assert column["items"][1]["placement"]["ids"] == ["n3"]
+
+    for tool, bad in (
+        ("move_item", {"item_id": "n1"}),
+        ("move_item", {"item_id": "n1", "near_id": "n1", "relation": "below"}),
+        ("move_item", {"item_id": "n6", "near_id": "n1", "relation": "below"}),
+        ("move_item", {"item_id": "n9", "near_id": "n1", "relation": "below"}),
+        ("arrange_items", {"item_ids": ["n1"]}),
+        ("arrange_items", {"item_ids": ["n1", "n2"], "layout": "circle"}),
+        ("arrange_items", {"item_ids": ["n1", "n6"]}),
+    ):
+        assert call(tool, **bad).status_code == 400, (tool, bad)
+    logs = client.get(f"/api/sessions/{sid}/logs").json()["logs"]
+    assert {log["tool_name"] for log in logs} >= {"move_item", "arrange_items"}
+
+
+def test_clear_board_wipes_items_edges_strokes_and_selection(tmp_path):
+    client, app = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+
+    def call(tool, **args):
+        return client.post(f"/api/sessions/{sid}/tools/{tool}", json={"args": args})
+
+    call("add_item", title="A")
+    call("add_item", title="B", depends_on=["n1"])
+    call("draw_freehand", gesture="circle", target_id="n1")
+    call("draw_freehand", points=[[0, 0], [10, 10]])
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "selection_changed", "selected_ids": ["n1"]})
+        assert call("clear_board").json()["result"] == {"removed_items": 2}
+        sync = ws.receive_json()
+        assert sync["trigger"] == "clear_board"
+        board = sync["board"]
+        assert (board["items"], board["edges"], board["strokes"], board["session"]["selected_ids"]) == ([], [], [], [])
+        assert sync["logs"][0]["result_summary"] == "Cleared the board; removed 2 items"
+    # Ids keep counting, so a stale reference never hits a new item.
+    assert call("add_item", title="C").json()["result"]["item"]["id"] == "n3"
+
+
+def test_update_item_changes_kind_and_shapes(tmp_path):
+    _, app = make_client(tmp_path)
+    sid = app.state.store.create_session()["id"]
+    tools = app.state.runner.build_tools(sid)
+
+    def call(name, **args):
+        return asyncio.run(run_tool(tools, {"name": name, "arguments": json.dumps(args)}))
+
+    def item(result):
+        return json.loads(result["output"])["item"]
+
+    call("add_item", title="Pick a vendor")
+    assert item(call("update_item", item_id="n1", kind="diamond"))["kind"] == "diamond"
+    box = {"type": "rectangle", "x": 0, "y": 0, "width": 80, "height": 40}
+    assert call("update_item", item_id="n1", kind="sketch")["error"]
+    sketch = item(call("update_item", item_id="n1", kind="sketch", shapes_json=json.dumps([box])))
+    assert (sketch["kind"], sketch["shapes"]) == ("sketch", [box])
+    wider = {**box, "width": 160}
+    assert item(call("update_item", item_id="n1", shapes_json=json.dumps([wider])))["shapes"] == [wider]
+    # Leaving sketch drops the shapes, which only a sketch draws.
+    back = item(call("update_item", item_id="n1", kind="ellipse"))
+    assert (back["kind"], back["shapes"]) == ("ellipse", [])
+
+    call("add_item", title="Other")
+    call("add_item", title="Group", kind="frame", spans=["n1", "n2"])
+    for bad in (
+        {"item_id": "n1", "kind": "hexagon"},
+        {"item_id": "n1", "kind": "frame"},
+        {"item_id": "n3", "kind": "rectangle"},
+        {"item_id": "n1", "shapes_json": json.dumps([box])},
+        {"item_id": "n1", "title": "Renamed", "shapes_json": "[]"},
+    ):
+        assert call("update_item", **bad)["error"], bad
+    logs = app.state.store.list_logs(sid)
+    assert [log["is_error"] for log in logs[:5]] == [True] * 5

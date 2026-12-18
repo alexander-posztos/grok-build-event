@@ -68,16 +68,17 @@ def affected_item_ids(before, after):
     """Lists the items a tool call created or changed, by diffing board snapshots.
 
     Works for any tool. A new or relabelled edge touches both endpoints, and so
-    does an edge removed between two items that stay. A new item placed relative
-    to others touches them because they may move aside. Deleted items drop out
-    because only items still on the board are reported.
+    does an edge removed between two items that stay. A new or moved item placed
+    relative to others touches them because they may move aside. Deleted items
+    drop out because only items still on the board are reported.
     """
     old_items = {it["id"]: it for it in (before or {}).get("items", [])}
     old_edges = {e["id"]: e for e in (before or {}).get("edges", [])}
     new_edges = {e["id"] for e in after["edges"]}
     touched = {it["id"] for it in after["items"] if old_items.get(it["id"]) != it}
     for item in after["items"]:
-        if item["id"] not in old_items:
+        old = old_items.get(item["id"])
+        if not old or old.get("placement") != item.get("placement"):
             touched.update((item.get("placement") or {}).get("ids", []))
     for edge in after["edges"]:
         if old_edges.get(edge["id"]) != edge:

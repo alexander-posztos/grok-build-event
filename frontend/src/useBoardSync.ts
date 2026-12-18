@@ -22,6 +22,8 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
   const initializedRef = useRef(false);
   // Item ids the latest agent tool call touched, framed once the scene is applied.
   const focusIdsRef = useRef<string[]>([]);
+  // Set by clear_board, so the next scene also drops the user's own drawings.
+  const wipeRef = useRef(false);
 
   useEffect(() => {
     if (!board || !excalidrawAPI || !canvasReady) return;
@@ -29,11 +31,12 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
     const merged = buildSceneElements(
       board.items,
       board.edges,
-      excalidrawAPI.getSceneElements(),
+      wipeRef.current ? [] : excalidrawAPI.getSceneElements(),
       (id) => nudged.push(id),
       board.strokes,
     );
     excalidrawAPI.updateScene({ elements: merged });
+    wipeRef.current = false;
 
     // Items pushed aside by a placement are framed with the ones the call touched.
     const focus = focusIdsRef.current;
@@ -64,6 +67,7 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
         if (latest?.is_error && typeof message === "string") setNotice(message);
         else if (msg.affected_ids?.length) setNotice(null);
         focusIdsRef.current = msg.affected_ids || [];
+        if (msg.trigger === "clear_board" && !latest?.is_error) wipeRef.current = true;
         setBoard(msg.board);
         receiveLogs(msg.logs);
       }

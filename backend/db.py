@@ -280,9 +280,10 @@ class Store:
             "flag_reason",
             "shapes",
             "spans",
+            "placement",
         }
         updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
-        for col in ("shapes", "spans"):
+        for col in ("shapes", "spans", "placement"):
             if col in updates:
                 updates[col] = json.dumps(updates[col])
         if not updates:
@@ -316,6 +317,15 @@ class Store:
                 [session_id, *item_ids],
             )
         return removed_edges
+
+    def clear_board(self, session_id):
+        """Deletes every item, edge and freehand stroke of a session. Returns how many items went."""
+        with self._connect() as conn:
+            conn.execute("DELETE FROM board_strokes WHERE session_id = ?", (session_id,))
+            conn.execute("DELETE FROM board_edges WHERE session_id = ?", (session_id,))
+            removed = conn.execute("DELETE FROM board_items WHERE session_id = ?", (session_id,)).rowcount
+            conn.execute("UPDATE sessions SET selected_ids = '[]' WHERE id = ?", (session_id,))
+        return removed
 
     def add_edge(self, session_id, from_id, to_id, label="", is_dependency=True):
         edge_id = uuid.uuid4().hex[:8]

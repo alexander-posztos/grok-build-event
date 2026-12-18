@@ -148,20 +148,36 @@ export function buildSceneElements(
     items.filter((item) => item.kind === "text" || item.kind === "bullet_list").map((item) => item.id),
   );
   const existingPos = new Map<string, { x: number; y: number }>();
+  // The top-left of everything an item drew, where it stays after its kind changed.
+  const corner = new Map<string, { x: number; y: number }>();
+  // The placement stamp each item was drawn with. See movedItem.
+  const drawnAt = new Map<string, unknown>();
   const generatedByItem = new Map<string, Record<string, any>[]>();
   for (const el of existingElements) {
     if (el.isDeleted) continue;
     const cd = el.customData as Record<string, unknown> | undefined;
     if (!cd?.boardItemId) continue;
     const itemId = String(cd.boardItemId);
-    // The shape anchors an item. Borderless text is anchored by its first block.
-    if (el.id === `item-${itemId}` || (el.id === `text-${itemId}-0` && borderless.has(itemId))) {
+    // The shape anchors an item. Borderless text is anchored by its first block, unless it
+    // was a shape until now, so a shape turned into text keeps the shape's corner.
+    const firstBlock = el.id === `text-${itemId}-0` && borderless.has(itemId) && !existingPos.has(itemId);
+    if (el.id === `item-${itemId}` || firstBlock) {
       existingPos.set(itemId, { x: el.x, y: el.y });
     }
+    if (!cd.isStrikeOverlay) {
+      const c = corner.get(itemId);
+      corner.set(itemId, { x: Math.min(c?.x ?? el.x, el.x), y: Math.min(c?.y ?? el.y, el.y) });
+    }
+    drawnAt.set(itemId, cd.placedAt);
     const group = generatedByItem.get(itemId) || [];
     group.push(el);
     generatedByItem.set(itemId, group);
   }
+
+  // move_item and arrange_items give an item a new placement stamp. Until it is drawn with
+  // that stamp, the spot it was drawn at no longer counts and its placement lays it out again.
+  const movedItem = (item: BoardItem) => item.placement?.at !== undefined && drawnAt.get(item.id) !== item.placement.at;
+  const savedSpot = (item: BoardItem) => (movedItem(item) ? undefined : existingPos.get(item.id) ?? corner.get(item.id));
 
   // Keep local sketch edits through status changes and unrelated board updates.
   const preservedSketch: Record<string, any>[] = [];
@@ -212,7 +228,7 @@ export function buildSceneElements(
   const place = (item: BoardItem, index: number, w: number, h: number) => {
     let x: number;
     let y: number;
-    const saved = existingPos.get(item.id);
+    const saved = savedSpot(item);
     const relative =
       !saved && item.placement?.relation
         ? placeRelative({ w, h }, item.placement.relation, item.placement.ids ?? [], placed, { x: GAP_X, y: GAP_Y })
@@ -240,21 +256,38 @@ export function buildSceneElements(
 
   // Lines between items and frames draw after every item is placed.
   const spanning: (() => void)[] = [];
-  items.forEach((item, index) => {
+  const unplaced = new Set(items.map((item) => item.id));
+  const render = ({ item, index }: { item: BoardItem; index: number }) => {
     placing = item.id;
+    unplaced.delete(item.id);
     const ctx: SceneContext = {
       placed,
       skeletons,
       preserved: preservedSketch,
       prior: generatedByItem.get(item.id) || [],
+      moved: movedItem(item),
       place: (w, h) => place(item, index, w, h),
-      grid: (w, h) => grid(index, w, h),
       frameBoxes,
       frameOf,
     };
     const later = (RENDERERS[item.kind] ?? RENDERERS.rectangle)(item, ctx);
     if (later) spanning.push(later);
-  });
+  };
+  // Items that keep their spot are laid out first, so a new or moved item makes room among
+  // all of them. One laid out relative to items not drawn yet waits for them, so a moved item
+  // can sit next to one added after it. Only a cycle leaves everything waiting, then board order wins.
+  const waits = (item: BoardItem) => !savedSpot(item) && (item.placement?.ids ?? []).some((id) => unplaced.has(id));
+  const entries = items.map((item, index) => ({ item, index }));
+  let queue = [...entries.filter(({ item }) => savedSpot(item)), ...entries.filter(({ item }) => !savedSpot(item))];
+  while (queue.length) {
+    const blocked: typeof queue = [];
+    for (const entry of queue) {
+      if (waits(entry.item)) blocked.push(entry);
+      else render(entry);
+    }
+    if (blocked.length === queue.length) render(blocked.shift()!);
+    queue = blocked;
+  }
   for (const draw of spanning) draw();
 
   for (const edge of edges) {
@@ -290,9 +323,14 @@ export function buildSceneElements(
 
   // Bound labels belong to the same item or edge as their container.
   const tags = new Map(skeletons.map((el) => [el.id, el.customData]));
+  const stamps = new Map(items.map((item) => [item.id, item.placement?.at]));
   // Frames are sized around their items here, and every part of a framed item joins the frame.
+  // Every element of an item records the placement stamp it was drawn with.
   const settle = (el: Record<string, any>) => {
-    if (el.type === "text" && el.containerId) el = { ...el, customData: tags.get(el.containerId) };
+    // A preserved label already carries its tag, and its container has no skeleton.
+    if (el.type === "text" && tags.has(el.containerId)) el = { ...el, customData: tags.get(el.containerId) };
+    const at = stamps.get(String(el.customData?.boardItemId ?? ""));
+    if (at !== undefined && el.customData.placedAt !== at) el = { ...el, customData: { ...el.customData, placedAt: at } };
     const box = frameBoxes.get(el.id);
     if (box) return { ...el, x: box.x, y: box.y, width: box.w, height: box.h };
     const frameId = frameOf.get(String(el.customData?.boardItemId ?? "")) ?? null;
