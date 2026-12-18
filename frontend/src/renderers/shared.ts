@@ -1,3 +1,4 @@
+import { getCommonBounds } from "@excalidraw/excalidraw";
 import { anchor, facingSides } from "../arrowRouting";
 import { iconSkeletons, type IconName } from "../itemIcons";
 import type { BoardItem, ItemStatus } from "../types";
@@ -144,4 +145,38 @@ export function textElements(
     groupIds,
     customData: { boardItemId: item.id },
   }));
+}
+
+// Places a drawing made of its own native shapes (a sketch or a diagram). An unchanged drawing
+// (sameVersion) keeps the user's local edits, and a changed one is drawn by draw where the old
+// one stood. A moved drawing takes both along. w and h are the size of a fresh drawing.
+export function placeDrawing(
+  item: BoardItem,
+  ctx: SceneContext,
+  sameVersion: boolean,
+  w: number,
+  h: number,
+  draw: (x: number, y: number) => Skeleton[],
+) {
+  const { prior } = ctx;
+  let ox = 0;
+  let oy = 0;
+  if (prior.length > 0) {
+    const [left, top, right, bottom] = getCommonBounds(prior as any);
+    ox = left;
+    oy = top;
+    if (sameVersion) {
+      w = right - left;
+      h = bottom - top;
+    }
+  }
+  const from = { x: ox, y: oy };
+  if (prior.length === 0 || ctx.moved) ({ x: ox, y: oy } = ctx.place(w, h));
+
+  if (sameVersion) {
+    ctx.preserved.push(...prior.map((el) => ({ ...el, x: el.x + ox - from.x, y: el.y + oy - from.y })));
+  } else {
+    ctx.skeletons.push(...draw(ox, oy));
+  }
+  ctx.placed.set(item.id, { x: ox, y: oy, w, h });
 }

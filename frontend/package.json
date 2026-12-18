@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",
+    "@excalidraw/mermaid-to-excalidraw": "^3.6.0",
     "livekit-client": "^2.15.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

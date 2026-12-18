@@ -19,5 +19,6 @@
   ["update_item", {"item_id": "Print ballots", "status": "flagged"}],
   ["add_item", {"title": "Database?", "kind": "diamond", "status": "open"}],
   ["add_item", {"title": "PostgreSQL", "kind": "option", "status": "open", "near_id": "Database?", "relation": "right_of"}],
-  ["add_item", {"title": "SQLite", "kind": "option", "status": "open", "near_id": "PostgreSQL", "relation": "below"}]
+  ["add_item", {"title": "SQLite", "kind": "option", "status": "open", "near_id": "PostgreSQL", "relation": "below"}],
+  ["add_item", {"title": "Vote states", "kind": "diagram", "mermaid": "stateDiagram-v2\n  [*] --> Open\n  Open --> Closed: time up\n  Closed --> [*]"}]
 ]

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { buildSceneElements } from "./excalidrawBridge";
+import { diagramsReady, loadConverter, prepareDiagrams } from "./diagram";
 import { CAMERA_FIT, cameraTargets } from "./autoZoom";
 import { mergeTools, type DebugEvent } from "./logEvents";
 import type { EdgeRef } from "./excalidrawBridge";
@@ -22,16 +23,22 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
   const [board, setBoard] = useState<BoardState | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const initializedRef = useRef(false);
-  // Item ids the latest agent tool call touched, framed once the scene is applied.
+  // Item ids the agent tool calls since the last render touched, framed once the scene is applied.
   const focusIdsRef = useRef<string[]>([]);
   // Set by a cleared result (clear_board or delete_items "all"), so the next scene also drops the user's own drawings.
   const wipeRef = useRef(false);
   // Tool calls whose render the backend waits to hear about, see layoutCheck.ts. Parallel calls
   // can sync faster than React renders, so every one queued here gets a report.
   const reportLogIdsRef = useRef<number[]>([]);
+  // Bumped when Mermaid sources finish parsing, so the board is drawn with its diagrams.
+  const [diagramsParsed, setDiagramsParsed] = useState(0);
 
   useEffect(() => {
     if (!board || !excalidrawAPI || !canvasReady) return;
+    if (!diagramsReady(board.items)) {
+      prepareDiagrams(board.items).then(() => setDiagramsParsed((n) => n + 1));
+      return;
+    }
     const nudged: string[] = [];
     const merged = buildSceneElements(
       board.items,
@@ -70,10 +77,11 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
           wsRef.current.send(JSON.stringify({ type: "layout_report", log_id: logId, ...report }));
         }
       }
+      if (report.failed.length) setNotice("That diagram could not be drawn.");
       const problems = describeProblems(report, (id) => titles.get(id) ?? id);
       record("session", problems || "Rendered cleanly", Boolean(problems));
     }, targets.length ? CAMERA_FIT.duration + 50 : 0);
-  }, [board, excalidrawAPI, canvasReady, record]);
+  }, [board, excalidrawAPI, canvasReady, record, setNotice, diagramsParsed]);
 
   const connectWebSocket = useCallback((sid: string) => {
     if (wsRef.current) {
@@ -96,7 +104,8 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
         const message = latest?.result?.notice;
         if (latest?.is_error && typeof message === "string") setNotice(message);
         else if (msg.affected_ids?.length) setNotice(null);
-        focusIdsRef.current = msg.affected_ids || [];
+        // Kept until a render frames them, so a sync arriving while diagrams parse adds to them.
+        focusIdsRef.current = [...new Set([...focusIdsRef.current, ...(msg.affected_ids || [])])];
         if (latest?.result?.cleared && !latest.is_error) wipeRef.current = true;
         if (typeof msg.log_id === "number") reportLogIdsRef.current.push(msg.log_id);
         setBoard(msg.board);
@@ -132,6 +141,7 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
+    loadConverter().catch(() => {});
     ensureSession(false).catch((err) => setErrorMsg(err.message));
   }, [ensureSession, setErrorMsg]);
 
@@ -167,5 +177,6 @@ function describeProblems(report: LayoutReport, title: (id: string) => string) {
     ...report.crossings.map(([from, to, crossed]) => `${title(from)} → ${title(to)} arrow crosses ${title(crossed)}`),
     ...report.clipped.map((id) => `${title(id)} text is clipped`),
     ...report.off_screen.map((id) => `${title(id)} is off screen`),
+    ...report.failed.map(([id, error]) => `${title(id)} failed to draw: ${error}`),
   ].join("; ");
 }

@@ -10,6 +10,7 @@ from backend.board import (
     normalize_text,
     parse_shapes_json,
     validate_icon,
+    validate_mermaid,
     validate_shapes,
 )
 
@@ -30,6 +31,7 @@ def operate(
     relation="",
     between=None,
     icon="",
+    mermaid="",
 ):
     board.require_session(session_id)
     if not title or not title.strip():
@@ -46,6 +48,7 @@ def operate(
         shapes = validate_shapes(shapes)
     elif shapes:
         raise BoardError('shapes are only allowed with kind="sketch"')
+    mermaid = validate_mermaid(mermaid, kind)
     icon = validate_icon(icon, kind)
     spans = board.resolve_spans(session_id, kind, spans)
     placement = board.resolve_placement(session_id, near_id, relation, between)
@@ -70,6 +73,7 @@ def operate(
         spans=spans,
         placement=placement,
         icon=icon,
+        mermaid=mermaid,
     )
 
     edges = [
@@ -101,6 +105,7 @@ def build(runner, session_id):
         relation: str = "",
         between: list[str] | None = None,
         icon: str = "",
+        mermaid: str = "",
     ) -> dict:
         """Add one item to the whiteboard. Every shape is its own item: "two
         circles" is two calls with kind="ellipse", never one item describing both.
@@ -115,7 +120,7 @@ def build(runner, session_id):
         kind is rectangle, ellipse, or diamond (a shape holding the title and
         body), text or bullet_list (written on the board without a box), note
         (a sticky note), option (one choice of an open decision, drawn with a
-        sketched symbol picked from its name), line, frame, or sketch.
+        sketched symbol picked from its name), line, frame, diagram, or sketch.
         Generic shape titles like "Circle 1" stay in the list. Put such a name
         in body as well only if the user explicitly wants it on the shape.
 
@@ -131,6 +136,15 @@ def build(runner, session_id):
         The title is the frame's name. For kind="line", spans holds the two
         item ids the line runs between, or stays empty for a free divider.
         Use connect_items instead when one item depends on the other.
+        Use kind="diagram" for anything with nodes and edges or a sequence
+        the user wants to see as one picture: a flow, a sequence, a state
+        machine, classes, tables and their relations, a schedule, a 2x2
+        matrix, or a timeline. mermaid is required and holds its Mermaid
+        source, starting with flowchart, sequenceDiagram, classDiagram,
+        erDiagram, stateDiagram-v2, gantt, quadrantChart, or timeline. The
+        board lays it out, so never give coordinates. Its title is never drawn.
+        Use kind="sketch" only for pictures, such as a cylinder, a stick figure
+        or a rough map.
         For kind="sketch", shapes_json is required (never describe a drawing
         in text): a JSON array of real editable Excalidraw shapes:
         {"type":"rectangle"|"ellipse"|"diamond"|"cylinder","x":0,"y":0,"width":120,"height":80,"label":"optional"},
@@ -157,6 +171,7 @@ def build(runner, session_id):
             "relation": relation,
             "between": between or [],
             "icon": icon,
+            "mermaid": mermaid,
         }
 
         # A failed add shifts every id the agent might have guessed for later items, so say so.

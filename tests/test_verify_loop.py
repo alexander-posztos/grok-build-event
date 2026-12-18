@@ -82,11 +82,12 @@ def test_parallel_calls_share_one_step(tmp_path, clock):
 
 def test_tool_result_carries_the_browser_layout_report(tmp_path):
     def browser(runner, entry):
-        runner.verify.report(entry["session_id"], entry["id"], {"overlaps": [["n1", "n2"]], "clipped": [], "boxes": {"n2": [0, 0, 10, 10]}})
+        runner.verify.report(entry["session_id"], entry["id"], {"overlaps": [["n1", "n2"]], "clipped": [], "failed": [["n2", "Parse error"]], "boxes": {"n2": [0, 0, 10, 10]}})
 
     _, _, call = make_runner(tmp_path, browser)
     screen = json.loads(asyncio.run(call("add_item", title="Vote"))["output"])["screen"]
     assert screen["overlaps"] == [["n1", "n2"]]
+    assert screen["failed"] == [["n2", "Parse error"]]
     assert "clipped" not in screen
     assert "Fix" in screen["next"] and screen["steps_left"] == 7
     assert screen["boxes"] == {"n2": [0, 0, 10, 10]}

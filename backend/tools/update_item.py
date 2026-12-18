@@ -1,4 +1,4 @@
-"""update_item changes an item's text, status, kind, sketch shapes or spans in place."""
+"""update_item changes an item's text, status, kind, sketch shapes, diagram source or spans in place."""
 
 from livekit.agents import function_tool
 
@@ -9,6 +9,7 @@ from backend.board import (
     BoardError,
     normalize_text,
     parse_shapes_json,
+    validate_mermaid,
     validate_shapes,
 )
 
@@ -25,6 +26,7 @@ def operate(
     shapes=None,
     spans=None,
     kind=None,
+    mermaid=None,
 ):
     board.require_session(session_id)
     existing = board.resolve_item(session_id, item_id)
@@ -45,9 +47,13 @@ def operate(
                 raise BoardError("Lines and frames cannot change kind, and nothing can become one. Delete and add it instead.")
             if new_kind == "sketch" and shapes is None:
                 raise BoardError("Turning an item into a sketch needs shapes_json")
+            if new_kind == "diagram" and not mermaid:
+                raise BoardError("Turning an item into a diagram needs mermaid")
             fields["kind"] = new_kind
             if existing["kind"] == "sketch":
                 fields["shapes"] = []
+            if existing["kind"] == "diagram":
+                fields["mermaid"] = ""
     if title and title.strip():
         fields["title"] = title.strip()
     if body is not None and body != "":
@@ -64,6 +70,9 @@ def operate(
         if new_kind != "sketch":
             raise BoardError('shapes are only allowed with kind="sketch"')
         fields["shapes"] = validate_shapes(shapes)
+    # A new source redraws the diagram where it stands.
+    if mermaid:
+        fields["mermaid"] = validate_mermaid(mermaid, new_kind)
     # Replaces the whole list, so a frame can take in items added after it.
     if spans is not None:
         fields["spans"] = board.resolve_spans(session_id, existing["kind"], spans, own_id=item_id)
@@ -94,6 +103,7 @@ def build(runner, session_id):
         spans: list[str] | None = None,
         kind: str = "",
         shapes_json: str = "",
+        mermaid: str = "",
     ) -> dict:
         """Update an existing whiteboard item's text, status, kind, or drawing in
         place. Renaming a sketch only changes its list entry, never its geometry.
@@ -101,8 +111,10 @@ def build(runner, session_id):
         item_id must be a real id (n1, n2, ...) returned by an earlier add_item
         or inspect_board result in this conversation.
         kind switches the shape between rectangle, ellipse, diamond, text,
-        bullet_list, note, and sketch. shapes_json replaces a sketch's shapes,
+        bullet_list, note, sketch, and diagram. shapes_json replaces a sketch's shapes,
         in the same format as add_item, and is required to turn an item into a sketch.
+        mermaid replaces a diagram's Mermaid source and redraws it in place,
+        and is required to turn an item into a diagram.
         For a frame or line, spans replaces the full list of item ids it spans.
         """
         args = {
@@ -115,6 +127,7 @@ def build(runner, session_id):
             "spans": spans or [],
             "kind": kind,
             "shapes_json": shapes_json,
+            "mermaid": mermaid,
         }
         return await runner.run(
             session_id,
@@ -132,6 +145,7 @@ def build(runner, session_id):
                 spans=spans or None,
                 kind=kind or None,
                 shapes=parse_shapes_json(shapes_json) if shapes_json.strip() else None,
+                mermaid=mermaid or None,
             ),
         )
 

@@ -1,6 +1,6 @@
 import type { BoardItem, SketchShape } from "./types";
 
-const SKETCH_STROKE = "#1e293b";
+export const SKETCH_STROKE = "#1e293b";
 
 // Local-coordinate bounding box of a sketch's shapes.
 export function shapeBounds(shapes: SketchShape[]) {

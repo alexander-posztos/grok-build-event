@@ -90,7 +90,7 @@ def screen_status(report, steps_left):
         return {"next": "The user started speaking. Stop calling tools and listen."}
     defects = {
         key: report[key]
-        for key in ("overlaps", "crossings", "clipped", "off_screen")
+        for key in ("overlaps", "crossings", "clipped", "off_screen", "failed")
         if report.get(key)
     }
     status = {**defects, "next": FIX_NEXT if defects else CLEAN_NEXT, "steps_left": steps_left}
