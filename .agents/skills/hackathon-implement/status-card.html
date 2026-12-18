@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .tile { padding: 14px 16px; border-radius: var(--radius); font: 600 15px var(--font-sans); display: flex; align-items: center; gap: 10px; }
+  .tile svg { width: 18px; height: 18px; flex: none; }
+  .ok { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }
+  .bad { background: color-mix(in srgb, var(--destructive) 16%, transparent); color: var(--destructive); }
+  .why { margin: 10px 2px 0; font: 14px var(--font-sans); color: var(--destructive); }
+  @media (max-width: 520px) { .row { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<!-- Four tiles, always these labels in this order. class="ok" with the check icon when true, class="bad" with the cross icon when false.
+     Works: every acceptance criterion verified and tests pass.  On main: committed, pushed and on origin/main.
+     Issue closed: the GitHub issue is closed.  Nothing open: no follow-ups, so the thread can be settled.
+     Add one <p class="why"> line per red tile saying why, and none when all four are green. -->
+<div class="row">
+  <div class="tile ok"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5l4 4 8-9"/></svg>Works</div>
+  <div class="tile ok"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5l4 4 8-9"/></svg>On main</div>
+  <div class="tile ok"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5l4 4 8-9"/></svg>Issue closed</div>
+  <div class="tile bad"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>Nothing open</div>
+</div>
+<p class="why">Nothing open: Mute All could not be tested without a live call.</p>
+</body>
+</html>
