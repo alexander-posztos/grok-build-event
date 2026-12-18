@@ -81,6 +81,16 @@ def affected_item_ids(before, after):
     return [it["id"] for it in after["items"] if it["id"] in touched]
 
 
+def affected_stroke_ids(before, after):
+    """Lists the freehand strokes a tool call drew, each with the item it is anchored to."""
+    old = {s["id"] for s in (before or {}).get("strokes", [])}
+    ids = []
+    for stroke in after["strokes"]:
+        if stroke["id"] not in old:
+            ids += [i for i in (stroke["target_id"], stroke["id"]) if i]
+    return ids
+
+
 def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
     store = Store(db_path=db_path)
     board_service = BoardService(store)
@@ -100,7 +110,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
             {
                 "type": "board_sync",
                 "trigger": entry["tool_name"],
-                "affected_ids": affected_item_ids(before, board),
+                "affected_ids": affected_item_ids(before, board) + affected_stroke_ids(before, board),
                 "board": board,
                 "logs": logs,
             },
@@ -250,6 +260,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
             "connect_items": lambda: board_service.connect_items(session_id, **req.args),
             "delete_items": lambda: board_service.delete_items(session_id, **req.args),
             "strike_item": lambda: board_service.strike_item(session_id, **req.args),
+            "draw_freehand": lambda: board_service.draw_freehand(session_id, **req.args),
             "inspect_board": lambda: board_service.inspect_board(session_id),
             "export_decision_markdown": lambda: {"markdown": board_service.export_markdown(session_id)},
         }

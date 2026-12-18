@@ -57,7 +57,13 @@ export default function App() {
   useEffect(() => {
     if (!board || !excalidrawAPI || !canvasReady) return;
     const nudged: string[] = [];
-    const merged = buildSceneElements(board.items, board.edges, excalidrawAPI.getSceneElements(), (id) => nudged.push(id));
+    const merged = buildSceneElements(
+      board.items,
+      board.edges,
+      excalidrawAPI.getSceneElements(),
+      (id) => nudged.push(id),
+      board.strokes,
+    );
     excalidrawAPI.updateScene({ elements: merged });
 
     // Items pushed aside by a placement are framed with the ones the call touched.

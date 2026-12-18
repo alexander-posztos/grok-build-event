@@ -1,8 +1,9 @@
 import { layoutText } from "./cardLayout";
 import { placeRelative } from "./placement";
-import { convertToExcalidrawElements, getCommonBounds } from "@excalidraw/excalidraw";
+import { convertToExcalidrawElements, getCommonBounds, restoreElements } from "@excalidraw/excalidraw";
+import { arrowEnds, arrowPoints, circlePoints, densify, pointBounds, underlinePoints, type Point } from "./freehand";
 import { shapeBounds, sketchSkeletons } from "./sketch";
-import type { BoardEdge, BoardItem, ItemStatus } from "./types";
+import type { BoardEdge, BoardItem, BoardStroke, ItemStatus } from "./types";
 
 const STATUS_STYLE: Record<
   ItemStatus,
@@ -104,6 +105,120 @@ function strikeLine(itemId: string, x: number, y: number, w: number, h: number, 
   };
 }
 
+// Directions a pointer arrow can come in from, tried in order until its callout has room.
+const ARROW_FROM: Point[] = [
+  [1, -0.8],
+  [-1, -0.8],
+  [1, 0.8],
+  [-1, 0.8],
+];
+
+// Elements for the agent's freehand strokes: one native freedraw element per stroke plus a
+// text skeleton for its callout. Every element carries customData.boardStrokeId, which user
+// pen strokes never have. Gestures are redrawn around their target on every sync so they
+// follow it. Free strokes keep whatever position the user dragged them to.
+function strokeElements(
+  strokes: BoardStroke[],
+  items: BoardItem[],
+  placed: Map<string, Box>,
+  existingElements: readonly Record<string, any>[],
+) {
+  const kinds = new Map(items.map((item) => [item.id, item.kind]));
+  const obstacles = [...placed].filter(([id]) => kinds.get(id) !== "frame").map(([, box]) => box);
+  const freedraw: Record<string, any>[] = [];
+  const kept: Record<string, any>[] = [];
+  const labels: Record<string, any>[] = [];
+
+  for (const stroke of strokes) {
+    const box = placed.get(stroke.target_id);
+    if (stroke.target_id && !box) continue;
+    if (!stroke.target_id) {
+      const prior = existingElements.filter((el) => !el.isDeleted && el.customData?.boardStrokeId === stroke.id);
+      if (prior.length > 0) {
+        kept.push(...prior);
+        continue;
+      }
+    }
+
+    const kind = kinds.get(stroke.target_id);
+    const outline = kind === "ellipse" || kind === "diamond" ? kind : "box";
+    const seed = Number(stroke.id.slice(1)) || 1;
+    let points: Point[];
+    let label: { x: number; y: number; textAlign: "left" | "right" };
+    if (box && stroke.gesture === "circle") {
+      points = circlePoints(box, outline, seed);
+      const b = pointBounds(points);
+      label = { x: b.x + b.w * 0.62, y: b.y - 26, textAlign: "left" };
+    } else if (box && stroke.gesture === "underline") {
+      points = underlinePoints(box, seed);
+      label = { x: box.x, y: box.y + box.h + 18, textAlign: "left" };
+    } else if (box && stroke.gesture === "pointer_arrow") {
+      const room = ([dx, dy]: Point) => {
+        const { tail } = arrowEnds(box, outline, dx, dy);
+        const x = dx > 0 ? tail[0] - 10 : tail[0] - 150;
+        const y = dy > 0 ? tail[1] : tail[1] - 32;
+        return !obstacles.some((o) => x < o.x + o.w && x + 160 > o.x && y < o.y + o.h && y + 32 > o.y);
+      };
+      const [dx, dy] = ARROW_FROM.find(room) ?? ARROW_FROM[0];
+      const { tail, tip } = arrowEnds(box, outline, dx, dy);
+      points = arrowPoints(tail, tip, seed);
+      label = {
+        x: tail[0] + (dx > 0 ? -10 : 10),
+        y: dy > 0 ? tail[1] + 6 : tail[1] - 28,
+        textAlign: dx > 0 ? "left" : "right",
+      };
+    } else {
+      points = densify(stroke.points.map(([x, y]) => [x + (box?.x ?? 0), y + (box?.y ?? 0)]));
+      const b = pointBounds(points);
+      label = { x: b.x + b.w + 8, y: b.y - 12, textAlign: "left" };
+    }
+
+    const id = `stroke-${stroke.id}`;
+    // A gesture joins its target's group so dragging the item takes it along. A free
+    // stroke and its callout move as one.
+    const groupIds = stroke.target_id ? [`card-${stroke.target_id}`] : stroke.label ? [id] : [];
+    const customData = { boardStrokeId: stroke.id, strokeTargetId: stroke.target_id };
+    const [ox, oy] = points[0];
+    const bounds = pointBounds(points);
+    freedraw.push({
+      type: "freedraw",
+      id,
+      x: ox,
+      y: oy,
+      width: bounds.w,
+      height: bounds.h,
+      points: points.map(([x, y]) => [x - ox, y - oy]),
+      pressures: [],
+      simulatePressure: true,
+      strokeColor: stroke.color,
+      backgroundColor: "transparent",
+      strokeWidth: 1,
+      groupIds,
+      customData,
+    });
+    if (stroke.label) {
+      labels.push({
+        type: "text",
+        id: `${id}-label`,
+        text: stroke.label,
+        fontSize: 18,
+        strokeColor: stroke.color,
+        groupIds,
+        customData,
+        ...label,
+      });
+    }
+  }
+
+  // Skeleton conversion passes freedraw through untouched, so restore fills in the defaults.
+  // It also clears lastCommittedPoint, and without one Excalidraw draws the stroke as still
+  // in progress and stops short of its end.
+  const restored = restoreElements(freedraw as any, null).map((el: Record<string, any>): Record<string, any> => ({
+    ...el,
+    lastCommittedPoint: el.points[el.points.length - 1],
+  }));
+  return { labels, strokes: [...restored, ...kept] };
+}
 /**
  * Merges canonical backend board items/edges into Excalidraw elements while preserving
  * user-drawn freehand shapes and any positions the user already dragged on the canvas.
@@ -114,10 +229,11 @@ export function buildSceneElements(
   existingElements: readonly Record<string, any>[],
   // Called with the id of every item that moved aside for a newly placed one.
   onNudge?: (itemId: string) => void,
+  strokes: BoardStroke[] = [],
 ) {
   const userElements = existingElements.filter((el) => {
     const cd = el.customData as Record<string, unknown> | undefined;
-    return !el.isDeleted && !cd?.boardItemId && !cd?.boardEdgeId;
+    return !el.isDeleted && !cd?.boardItemId && !cd?.boardEdgeId && !cd?.boardStrokeId;
   });
 
   const borderless = new Set(
@@ -437,6 +553,9 @@ export function buildSceneElements(
     });
   }
 
+  const freehand = strokeElements(strokes, items, placed, existingElements);
+  skeletons.push(...freehand.labels);
+
   const converted = convertToExcalidrawElements(skeletons as any, {
     regenerateIds: false,
   });
@@ -452,9 +571,9 @@ export function buildSceneElements(
     return el.frameId === frameId ? el : { ...el, frameId };
   };
 
-  // Keep preserved sketches and user freehand strokes above generated cards so
+  // Keep preserved sketches and agent and user freehand strokes above generated cards so
   // drawings, circles, and cross-outs stay visible.
-  return [...converted.map(settle), ...preservedSketch.map(settle), ...userElements];
+  return [...converted.map(settle), ...preservedSketch.map(settle), ...freehand.strokes, ...userElements];
 }
 
 export function extractSelectedBoardIds(

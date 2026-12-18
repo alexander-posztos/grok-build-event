@@ -337,6 +337,7 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
         "connect_items",
         "delete_items",
         "strike_item",
+        "draw_freehand",
         "inspect_board",
         "export_decision_markdown",
     }
@@ -548,3 +549,81 @@ def test_between_and_relative_placement(tmp_path):
     ):
         assert call(title="Bad", **bad).status_code == 400, bad
     assert len(client.get(f"/api/sessions/{sid}").json()["board"]["items"]) == 5
+
+
+def test_freehand_gestures_and_raw_strokes(tmp_path):
+    client, app = make_client(tmp_path)
+    sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
+    client.post(f"/api/sessions/{sid}/tools/add_item", json={"args": {"title": "Pricing"}})
+
+    def draw(**args):
+        return client.post(f"/api/sessions/{sid}/tools/draw_freehand", json={"args": args})
+
+    with client.websocket_connect(f"/ws/{sid}") as ws:
+        ws.receive_json()
+        # A gesture resolves its target like every other tool, by id or by title.
+        circle = draw(gesture="circle", target_id="pricing", color="blue", label="decide first").json()
+        assert circle["result"]["stroke"] == circle["board"]["strokes"][0]
+        stroke = circle["result"]["stroke"]
+        assert (stroke["gesture"], stroke["target_id"], stroke["color"]) == ("circle", "n1", "#1971c2")
+        assert stroke["label"] == "decide first"
+        # The camera gets the new stroke together with the item it marks.
+        assert ws.receive_json()["affected_ids"] == ["n1", stroke["id"]]
+
+        # Repeating a gesture on the same item does not stack a second stroke.
+        assert draw(gesture="circle", target_id="n1").json()["result"]["stroke"] == stroke
+        assert ws.receive_json()["affected_ids"] == []
+
+        points = [[10, 20], [30.5, 40], [50, 20]]
+        raw = draw(points=points).json()["result"]["stroke"]
+        assert (raw["gesture"], raw["target_id"], raw["points"]) == ("", "", points)
+        assert ws.receive_json()["affected_ids"] == [raw["id"]]
+
+    for gesture in ("underline", "pointer_arrow"):
+        assert draw(gesture=gesture, target_id="n1").status_code == 200
+
+    for bad in (
+        {"gesture": "circle"},
+        {"gesture": "circle", "target_id": "n9"},
+        {"gesture": "scribble", "target_id": "n1"},
+        {"gesture": "circle", "target_id": "n1", "points": points},
+        {},
+        {"points": [[1, 2]]},
+        {"points": [[1, 2], [3, "4"]]},
+        {"points": points, "color": "sparkly"},
+    ):
+        assert draw(**bad).status_code == 400, bad
+
+    # Strokes survive a reload, show up for the agent, and every call is audited.
+    board = client.get(f"/api/sessions/{sid}").json()
+    assert [s["gesture"] for s in board["board"]["strokes"]] == ["circle", "", "underline", "pointer_arrow"]
+    inspected = app.state.board.inspect_board(sid)["strokes"]
+    assert inspected[0] == {"id": stroke["id"], "gesture": "circle", "target_id": "n1", "label": "decide first"}
+    logs = [log for log in board["logs"] if log["tool_name"] == "draw_freehand"]
+    assert sum(log["is_error"] for log in logs) == 8
+    assert logs[-1]["result_summary"] == f"Drew {stroke['id']}: circle on n1"
+
+    # Anchored strokes can be found by their target and go away with it.
+    store = app.state.store
+    assert len(store.list_strokes(sid, target_id="n1")) == 3
+    with store._connect() as conn:
+        conn.execute("DELETE FROM board_items WHERE session_id = ? AND id = 'n1'", (sid,))
+    assert [s["id"] for s in store.list_strokes(sid)] == [raw["id"]]
+
+
+def test_mazed_draw_freehand_tool(tmp_path):
+    _, app = make_client(tmp_path)
+    sid = app.state.store.create_session("Freehand")["id"]
+    tools = app.state.runner.build_tools(sid)
+    def call(name, **args):
+        return asyncio.run(run_tool(tools, {"name": name, "arguments": json.dumps(args)}))
+
+    call("add_item", title="Pricing")
+    assert not call("draw_freehand", gesture="underline", target_id="n1")["error"]
+    assert not call("draw_freehand", points=[[0, 0], [40, 12.5]], color="#0a0")["error"]
+    assert call("draw_freehand", gesture="circle")["error"]
+    strokes = app.state.store.list_strokes(sid)
+    assert [(s["gesture"], s["target_id"], s["points"], s["color"]) for s in strokes] == [
+        ("underline", "n1", [], "#e03131"),
+        ("", "", [[0, 0], [40, 12.5]], "#0a0"),
+    ]

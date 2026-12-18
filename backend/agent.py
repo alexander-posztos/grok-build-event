@@ -16,6 +16,7 @@ Assume easy-to-undo details yourself on the board, and only ask the user about c
 Draw and update the board whenever it helps clarify the conversation, referring to what you see on their screen.
 Use the shape the user asks for, or the one that fits: a diamond for a decision, an ellipse for a goal or an actor, a rectangle for a step or component, plain text or a bullet_list for whiteboard notes, and a frame to group related items.
 Draw every shape as its own item, so two circles are two ellipse items.
+Mark up the board by hand as you talk: circle, underline, or point an arrow at the item you mean.
 Never mention internal IDs or tool names aloud. Act first, then check the returned state against
 the request before confirming. For corrections, inspect the board if the result is unclear.
 If the available tools cannot do exactly what was asked, say so briefly and offer a concrete
@@ -98,6 +99,11 @@ class AuditedToolRunner:
         if tool_name == "strike_item":
             flagged = ", ".join(f["id"] for f in result["flagged_dependents"]) or "none"
             return f"Struck {result['struck']['id']}; flagged {flagged}"
+        if tool_name == "draw_freehand":
+            st = result["stroke"]
+            return result.get("message") or (
+                f"Drew {st['id']}: {st['gesture'] or 'stroke'}" + (f" on {st['target_id']}" if st["target_id"] else "")
+            )
         if tool_name == "inspect_board":
             return f"Inspected {len(result['items'])} items, selection={result['selected_ids']}"
         if tool_name == "export_decision_markdown":
@@ -292,6 +298,38 @@ class AuditedToolRunner:
             )
 
         @function_tool
+        async def draw_freehand(
+            gesture: str = "",
+            target_id: str = "",
+            points: list[list[float]] | None = None,
+            color: str = "",
+            label: str = "",
+        ) -> dict:
+            """Draw a hand-drawn stroke on the whiteboard.
+
+            To mark an item, set gesture to circle, underline, or pointer_arrow
+            and target_id to its real id (n1, n2, ...). The stroke is placed
+            around the item for you. To sketch freely, leave gesture empty and
+            pass points as [[x, y], ...] along the stroke: canvas coordinates,
+            or offsets from the top-left corner of target_id when it is set.
+            color is red, orange, green, blue, purple, black, or a hex color.
+            label is an optional callout of a few words written next to the stroke.
+            """
+            args = {
+                "gesture": gesture,
+                "target_id": target_id,
+                "points": points or [],
+                "color": color,
+                "label": label,
+            }
+            return await runner.run(
+                session_id,
+                "draw_freehand",
+                args,
+                lambda: runner.board.draw_freehand(session_id, **args),
+            )
+
+        @function_tool
         async def inspect_board() -> dict:
             """Read all items, dependency edges, and the user's currently selected item IDs."""
             return await runner.run(
@@ -317,6 +355,7 @@ class AuditedToolRunner:
             connect_items,
             delete_items,
             strike_item,
+            draw_freehand,
             inspect_board,
             export_decision_markdown,
         ]

@@ -1,4 +1,4 @@
-"""SQLite storage for sessions, whiteboard items, dependency edges, and tool logs."""
+"""SQLite storage for sessions, whiteboard items, dependency edges, freehand strokes, and tool logs."""
 
 import json
 import sqlite3
@@ -15,6 +15,7 @@ class Store:
     def __init__(self, db_path=DEFAULT_DB_PATH):
         self.db_path = str(db_path)
         self._init_schema()
+        self._init_stroke_schema()
 
     def _connect(self):
         conn = sqlite3.connect(self.db_path)
@@ -90,6 +91,31 @@ class Store:
                 conn.execute("ALTER TABLE sessions ADD COLUMN item_seq INTEGER NOT NULL DEFAULT 0")
             if "placement" not in cols:
                 conn.execute("ALTER TABLE board_items ADD COLUMN placement TEXT NOT NULL DEFAULT '{}'")
+
+    def _init_stroke_schema(self):
+        # Agent freehand strokes. A stroke anchored to an item (target_id) is removed
+        # with that item by the cascade. Free strokes keep target_id NULL.
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS board_strokes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    gesture TEXT NOT NULL DEFAULT '',
+                    target_id TEXT,
+                    points TEXT NOT NULL DEFAULT '[]',
+                    color TEXT NOT NULL,
+                    label TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
+                    FOREIGN KEY (session_id, target_id)
+                        REFERENCES board_items(session_id, id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS board_strokes_target
+                    ON board_strokes (session_id, target_id);
+                """
+            )
 
     def create_session(self, title="Untitled session", room_name=None):
         session_id = uuid.uuid4().hex[:10]
@@ -280,6 +306,37 @@ class Store:
             out.append(item)
         return out
 
+    def add_stroke(self, session_id, gesture, target_id, points, color, label):
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO board_strokes
+                    (session_id, gesture, target_id, points, color, label, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (session_id, gesture, target_id or None, json.dumps(points), color, label, time.time()),
+            )
+            row = conn.execute("SELECT * FROM board_strokes WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return self._decode_stroke(row)
+
+    def _decode_stroke(self, row):
+        stroke = dict(row)
+        stroke["id"] = f"s{stroke['id']}"
+        stroke["target_id"] = stroke["target_id"] or ""
+        stroke["points"] = json.loads(stroke["points"])
+        return stroke
+
+    def list_strokes(self, session_id, target_id=None):
+        """Lists a session's freehand strokes, or only those anchored to target_id."""
+        query = "SELECT * FROM board_strokes WHERE session_id = ?"
+        params = [session_id]
+        if target_id is not None:
+            query += " AND target_id = ?"
+            params.append(target_id)
+        with self._connect() as conn:
+            rows = conn.execute(query + " ORDER BY id ASC", params).fetchall()
+        return [self._decode_stroke(r) for r in rows]
+
     def get_board(self, session_id):
         session = self.get_session(session_id)
         if not session:
@@ -288,6 +345,7 @@ class Store:
             "session": session,
             "items": self.list_items(session_id),
             "edges": self.list_edges(session_id),
+            "strokes": self.list_strokes(session_id),
         }
 
     def log_tool(self, session_id, tool_name, args, result_summary, latency_ms, is_error=False):

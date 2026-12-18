@@ -1,5 +1,5 @@
-// Camera framing for agent tool calls. Each board_sync names the items the call
-// touched, and App frames exactly those after applying the new scene.
+// Camera framing for agent tool calls. Each board_sync names the items and freehand
+// strokes the call touched, and App frames exactly those after applying the new scene.
 
 // Leaves room for the drawing toolbar and the call controls, and never zooms in
 // past 100% so a single small card keeps its natural size.
@@ -20,5 +20,6 @@ export function cameraTargets<T extends { isDeleted?: boolean; customData?: Reco
 ): T[] {
   if (!affectedIds?.length) return [];
   const ids = new Set(affectedIds);
-  return elements.filter((el) => !el.isDeleted && ids.has(String(el.customData?.boardItemId ?? "")));
+  const tagged = (el: T) => String(el.customData?.boardItemId ?? el.customData?.boardStrokeId ?? "");
+  return elements.filter((el) => !el.isDeleted && ids.has(tagged(el)));
 }

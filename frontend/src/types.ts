@@ -57,6 +57,17 @@ export interface BoardEdge {
   created_at: number;
 }
 
+// A freehand stroke drawn by the agent. A gesture is drawn around target_id. Raw points
+// are canvas coordinates, or offsets from the target's top-left corner when it has one.
+export interface BoardStroke {
+  id: string;
+  gesture: "" | "circle" | "underline" | "pointer_arrow";
+  target_id: string;
+  points: [number, number][];
+  color: string;
+  label: string;
+}
+
 export interface SessionInfo {
   id: string;
   room_name: string;
@@ -69,6 +80,7 @@ export interface BoardState {
   session: SessionInfo;
   items: BoardItem[];
   edges: BoardEdge[];
+  strokes: BoardStroke[];
 }
 
 export interface ToolLogEntry {

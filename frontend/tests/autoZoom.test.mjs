@@ -16,3 +16,8 @@ test("the camera stays put without affected items on the canvas", () => {
   assert.deepEqual(cameraTargets(["n3", "n9"], scene), []);
   assert.deepEqual(cameraTargets(["n1"], []), []);
 });
+
+test("the camera frames a freehand stroke the agent just drew", () => {
+  const stroke = { id: "stroke-s1", customData: { boardStrokeId: "s1", strokeTargetId: "n1" } };
+  assert.deepEqual(cameraTargets(["s1"], [...scene, stroke]).map((e) => e.id), ["stroke-s1"]);
+});
