@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkLayout, visibleScene } from "../src/layoutCheck.ts";
+import { checkLayout, reportFor, visibleScene } from "../src/layoutCheck.ts";
 
 const el = (id, itemId, x, y, width, height, extra = {}) => ({ id, x, y, width, height, customData: { boardItemId: itemId }, ...extra });
 const kinds = new Map([["n1", "rectangle"], ["n2", "ellipse"], ["n3", "rectangle"], ["f1", "frame"]]);
@@ -57,6 +57,13 @@ test("text spilling out of its shape is clipped", () => {
 test("only touched items count as off screen", () => {
   const scene = [el("item-n1", "n1", 900, 0, 200, 100), el("item-n2", "n2", 2000, 0, 100, 100), el("item-n3", "n3", 0, 0, 100, 100)];
   assert.deepEqual(checkLayout(scene, kinds, view, ["n1", "n3"]).off_screen, ["n1"]);
+});
+
+test("a call checked with its group gets its own boxes and the group's off screen items", () => {
+  const scene = [el("item-n1", "n1", -400, 0, 200, 100), el("item-n2", "n2", 100, 0, 100, 100), el("item-n3", "n3", 300, 0, 100, 100)];
+  const report = reportFor(checkLayout(scene, kinds, view, ["n1", "n2", "n3"]), ["n2", "n3"]);
+  assert.deepEqual(report.boxes, { n2: [100, 0, 100, 100], n3: [300, 0, 100, 100] });
+  assert.deepEqual(report.off_screen, ["n1"]);
 });
 
 test("the visible scene follows scroll and zoom", () => {

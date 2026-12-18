@@ -1,5 +1,6 @@
 // Camera framing for agent tool calls. Each board_sync names the items and freehand
-// strokes the call touched, and App frames exactly those after applying the new scene.
+// strokes the call touched. useBoardSync groups the calls of one rearrangement with joinBurst
+// and frames the whole group after applying the new scene.
 // The zoom_board tool moves the camera explicitly through moveCamera.
 
 // Leaves room for the drawing toolbar and the call controls, and never zooms in
@@ -23,6 +24,22 @@ export function cameraTargets<T extends { isDeleted?: boolean; customData?: Reco
   const ids = new Set(affectedIds);
   const tagged = (el: T) => String(el.customData?.boardItemId ?? el.customData?.boardStrokeId ?? "");
   return elements.filter((el) => !el.isDeleted && ids.has(tagged(el)));
+}
+
+// Agent calls closer together than this are one rearrangement. Percept-1 makes its next call
+// within a second or two of the last report, while a new request needs the user to speak first.
+export const BURST_GAP = 4000;
+
+export type Burst = { ids: string[]; last: number };
+export const NO_BURST: Burst = { ids: [], last: -Infinity };
+
+// The group after a board_sync touching ids at time now (ms). A sync within BURST_GAP of the
+// previous one adds to the group, so every step of a rearrangement is framed and checked together.
+// A later one starts a new group, which keeps a lone edit focused on its own items.
+// A sync touching nothing extends nothing.
+export function joinBurst(burst: Burst, ids: readonly string[], now: number): Burst {
+  const live = now - burst.last <= BURST_GAP ? burst.ids : [];
+  return ids.length ? { ids: [...new Set([...live, ...ids])], last: now } : { ids: live, last: burst.last };
 }
 
 // An explicit camera move from the agent's zoom_board tool, sent as a WebSocket "viewport" message.

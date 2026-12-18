@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { buildSceneElements } from "./excalidrawBridge";
 import { diagramsReady, loadConverter, prepareDiagrams } from "./diagram";
-import { CAMERA_FIT, cameraTargets, moveCamera } from "./autoZoom";
+import { CAMERA_FIT, NO_BURST, cameraTargets, joinBurst, moveCamera } from "./autoZoom";
 import { mergeTools, type DebugEvent } from "./logEvents";
 import type { EdgeRef } from "./excalidrawBridge";
 import type { Gesture } from "./gestures";
-import { checkLayout, visibleScene, type LayoutReport } from "./layoutCheck";
+import { checkLayout, reportFor, visibleScene, type LayoutReport } from "./layoutCheck";
 import type { BoardState, ToolLogEntry } from "./types";
+
+// How long after its render a tool call's report may wait for the camera, under the backend's 1.5 s timeout.
+const REPORT_DEADLINE = 1000;
 
 type Callbacks = {
   record: (kind: "session" | "agent", message: string, error?: boolean) => void;
@@ -18,18 +21,24 @@ type Callbacks = {
 
 // The board session: creates it on load, follows board_sync over the WebSocket, draws every
 // board change into Excalidraw and moves the camera to what the agent just touched, or where zoom_board asks.
+// The steps of one rearrangement are framed and checked as a group (joinBurst in autoZoom.ts).
 export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record, receiveLogs, setEvents, setNotice, setErrorMsg }: Callbacks) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [board, setBoard] = useState<BoardState | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const initializedRef = useRef(false);
-  // Item ids the agent tool calls since the last render touched, framed once the scene is applied.
-  const focusIdsRef = useRef<string[]>([]);
+  // Items the agent's current rearrangement touched.
+  const burstRef = useRef(NO_BURST);
   // Set by a cleared result (clear_board or delete_items "all"), so the next scene also drops the user's own drawings.
   const wipeRef = useRef(false);
-  // Tool calls whose render the backend waits to hear about, see layoutCheck.ts. Parallel calls
-  // can sync faster than React renders, so every one queued here gets a report.
-  const reportLogIdsRef = useRef<number[]>([]);
+  // Syncs not drawn yet, each with the board it carried, so a render only takes the syncs it shows.
+  const syncsRef = useRef<{ board: BoardState; logId?: number; ids: string[] }[]>([]);
+  // Drawn tool calls whose report the backend waits for (see layoutCheck.ts), by log id with the items
+  // each touched and when it was drawn. All are reported together once the camera settles.
+  const renderedRef = useRef(new Map<number, { ids: string[]; at: number }>());
+  const reportTimerRef = useRef(0);
+  // When the latest camera fit finishes animating.
+  const settleRef = useRef(0);
   // Bumped when Mermaid sources finish parsing, so the board is drawn with its diagrams.
   const [diagramsParsed, setDiagramsParsed] = useState(0);
   // The WebSocket handler outlives renders, so it reads the canvas API through this ref.
@@ -53,37 +62,54 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
     excalidrawAPI.updateScene({ elements: merged });
     wipeRef.current = false;
 
-    // Items pushed aside by a placement are framed with the ones the call touched.
-    const focus = focusIdsRef.current;
-    const targets = cameraTargets(focus.length ? [...focus, ...nudged] : [], merged);
-    focusIdsRef.current = [];
-    if (targets.length) excalidrawAPI.scrollToContent(targets, CAMERA_FIT);
+    // Syncs arriving between React's commit and this effect wait for their own render.
+    const shown = syncsRef.current.map((sync) => sync.board).lastIndexOf(board) + 1;
+    const drawn = syncsRef.current.splice(0, shown);
+    const now = performance.now();
+    for (const { logId, ids } of drawn) if (logId !== undefined) renderedRef.current.set(logId, { ids, at: now });
 
-    // Report what landed on screen once the camera has settled.
-    const logIds = reportLogIdsRef.current;
-    reportLogIdsRef.current = [];
-    if (!logIds.length) return;
+    // Items pushed aside by a placement join the group, which is framed whole after every agent change.
+    if (drawn.some((sync) => sync.ids.length)) {
+      const burst = burstRef.current;
+      burstRef.current = { ...burst, ids: [...new Set([...burst.ids, ...nudged])] };
+      const targets = cameraTargets(burstRef.current.ids, merged);
+      if (targets.length) {
+        excalidrawAPI.scrollToContent(targets, CAMERA_FIT);
+        settleRef.current = now + CAMERA_FIT.duration;
+      }
+    }
+
+    // Report what landed on screen once the last camera move has settled, but never keep a drawn
+    // call waiting past REPORT_DEADLINE, since the backend gives up on it at 1.5 s.
+    if (!renderedRef.current.size) return;
+    const group = burstRef.current.ids;
     const kinds = new Map(board.items.map((item) => [item.id, item.kind]));
     const titles = new Map(board.items.map((item) => [item.id, item.title]));
     const edgeEnds = new Map(board.edges.map((edge) => [edge.id, [edge.from_id, edge.to_id] as const]));
-    // Not cancelled by a newer sync: the backend is waiting on these log ids either way.
-    window.setTimeout(() => {
+    // A newer render reschedules this, and the reports it sends then include these log ids.
+    const settling = settleRef.current - now;
+    const oldest = Math.min(...[...renderedRef.current.values()].map((call) => call.at));
+    const delay = Math.min(settling > 0 ? settling + 50 : 0, Math.max(0, oldest + REPORT_DEADLINE - now));
+    window.clearTimeout(reportTimerRef.current);
+    reportTimerRef.current = window.setTimeout(() => {
+      const rendered = [...renderedRef.current];
+      renderedRef.current.clear();
       const report = checkLayout(
         excalidrawAPI.getSceneElements(),
         kinds,
         visibleScene(excalidrawAPI.getAppState()),
-        focus,
+        [...new Set([...group, ...rendered.flatMap(([, call]) => call.ids)])],
         edgeEnds,
       );
-      for (const logId of logIds) {
+      for (const [logId, call] of rendered) {
         if (wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: "layout_report", log_id: logId, ...report }));
+          wsRef.current.send(JSON.stringify({ type: "layout_report", log_id: logId, ...reportFor(report, call.ids) }));
         }
       }
       if (report.failed.length) setNotice("That diagram could not be drawn.");
       const problems = describeProblems(report, (id) => titles.get(id) ?? id);
       record("session", problems || "Rendered cleanly", Boolean(problems));
-    }, targets.length ? CAMERA_FIT.duration + 50 : 0);
+    }, delay);
   }, [board, excalidrawAPI, canvasReady, record, setNotice, diagramsParsed]);
 
   const connectWebSocket = useCallback((sid: string) => {
@@ -107,13 +133,16 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
         const message = latest?.result?.notice;
         if (latest?.is_error && typeof message === "string") setNotice(message);
         else if (msg.affected_ids?.length) setNotice(null);
-        // Kept until a render frames them, so a sync arriving while diagrams parse adds to them.
-        focusIdsRef.current = [...new Set([...focusIdsRef.current, ...(msg.affected_ids || [])])];
+        // Queued until a render shows this board, so a sync arriving while diagrams parse still frames and reports.
+        const ids: string[] = msg.affected_ids || [];
+        burstRef.current = joinBurst(burstRef.current, ids, performance.now());
         if (latest?.result?.cleared && !latest.is_error) wipeRef.current = true;
-        if (typeof msg.log_id === "number") reportLogIdsRef.current.push(msg.log_id);
+        syncsRef.current.push({ board: msg.board, logId: typeof msg.log_id === "number" ? msg.log_id : undefined, ids });
         setBoard(msg.board);
         receiveLogs(msg.logs);
       } else if (msg.type === "viewport" && apiRef.current) {
+        // An explicit camera move ends the group, so nothing it leaves out counts as off screen.
+        burstRef.current = NO_BURST;
         moveCamera(apiRef.current, msg);
       }
     };

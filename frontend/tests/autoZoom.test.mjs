@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CAMERA_FIT, cameraTargets, moveCamera, zoomedView } from "../src/autoZoom.ts";
+import { BURST_GAP, CAMERA_FIT, NO_BURST, cameraTargets, joinBurst, moveCamera, zoomedView } from "../src/autoZoom.ts";
 
 const el = (id, boardItemId, isDeleted = false) => ({ id, isDeleted, customData: boardItemId ? { boardItemId } : undefined });
 const scene = [el("a", "n1"), el("a-text", "n1"), el("b", "n2"), el("gone", "n3", true), el("user-drawn")];
@@ -20,6 +20,16 @@ test("the camera stays put without affected items on the canvas", () => {
 test("the camera frames a freehand stroke the agent just drew", () => {
   const stroke = { id: "stroke-s1", customData: { boardStrokeId: "s1", strokeTargetId: "n1" } };
   assert.deepEqual(cameraTargets(["s1"], [...scene, stroke]).map((e) => e.id), ["stroke-s1"]);
+});
+
+test("quick agent calls are framed as one group, a call after a pause only frames its own items", () => {
+  let burst = joinBurst(NO_BURST, ["n1", "n2"], 0);
+  burst = joinBurst(burst, ["n3"], 800);
+  burst = joinBurst(burst, [], 1600);
+  burst = joinBurst(burst, ["n2", "n4"], 800 + BURST_GAP);
+  assert.deepEqual(burst.ids, ["n1", "n2", "n3", "n4"]);
+  assert.deepEqual(joinBurst(burst, ["n9"], 801 + 2 * BURST_GAP).ids, ["n9"]);
+  assert.deepEqual(joinBurst(burst, [], 801 + 2 * BURST_GAP).ids, []);
 });
 
 test("zooming keeps the screen center in place and stays within bounds", () => {

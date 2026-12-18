@@ -122,6 +122,12 @@ export function checkLayout(
   };
 }
 
+// The report for one tool call in a group checked together: boxes only for the call's own items,
+// every defect group-wide, so a call touching two items cannot clear a warning about a third.
+export function reportFor(report: LayoutReport, ids: readonly string[]): LayoutReport {
+  return { ...report, boxes: Object.fromEntries(ids.filter((id) => id in report.boxes).map((id) => [id, report.boxes[id]])) };
+}
+
 // The visible scene rectangle for Excalidraw's appState.
 export function visibleScene(app: { scrollX: number; scrollY: number; width: number; height: number; zoom: { value: number } }): Box {
   const z = app.zoom.value;
