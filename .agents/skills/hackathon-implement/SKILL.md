@@ -88,7 +88,6 @@ Close the issue with `gh issue close N`. Then finish in the order the "Finishing
 
 ## Gotchas
 
-- Bare `uv run pytest` fails collecting a Windows-only test under `demo/`. Always pass `tests`.
 - The Vite proxy reads `BACKEND_PORT`. A frontend started by hand without it talks to the demo backend on 8000.
 - A fresh worktree has no `.env.local*`, `.venv` or `node_modules`. `serve.sh` handles all three.
 - The board lives in `whiteboard.sqlite3` at the root of each checkout, so your worktree starts with its own empty board.

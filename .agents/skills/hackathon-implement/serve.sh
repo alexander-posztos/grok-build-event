@@ -25,8 +25,10 @@ busy() { lsof -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 B=$((8000 + N)); F=$((5200 + N))
 while busy $B || busy $F; do B=$((B + 100)); F=$((F + 100)); done
 
-nohup .venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port $B > "$state-backend.log" 2>&1 &
-(cd frontend && BACKEND_PORT=$B nohup node_modules/.bin/vite --port $F --strictPort > "$state-frontend.log" 2>&1 &)
+# --reload so backend edits are live, a stale backend answers new routes with 404.
+nohup .venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port $B --reload --reload-dir backend > "$state-backend.log" 2>&1 &
+# exec, so no wrapper shell stays behind holding the caller's stdout (a piped call would hang).
+(cd frontend && BACKEND_PORT=$B exec nohup node_modules/.bin/vite --port $F --strictPort > "$state-frontend.log" 2>&1) &
 echo "$B $F" > "$state.ports"
 
 for _ in $(seq 30); do
