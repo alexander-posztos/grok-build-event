@@ -2,19 +2,26 @@
 # Per-issue dev servers for a worktree. Usage: serve.sh <issue-number> [stop]
 # Run from the worktree root. Installs deps and env files if missing, picks free
 # ports starting at 8000+N (backend) and 5200+N (frontend), and prints the URL.
+# Running it again restarts the servers of issue N instead of starting a second set.
 set -euo pipefail
 N=${1:?usage: serve.sh <issue-number> [stop]}
 state=/tmp/hackathon-issue-$N
 
-if [ "${2:-}" = stop ]; then
+stop() {
   # Kill by port, the listening process is a child of the one we started.
   for port in $(cat "$state.ports" 2>/dev/null); do
     lsof -ti tcp:"$port" -sTCP:LISTEN | xargs kill 2>/dev/null || true
   done
   rm -f "$state.ports"
+}
+
+if [ "${2:-}" = stop ]; then
+  stop
   echo "stopped servers for issue $N"
   exit 0
 fi
+stop
+sleep 1
 
 demo=$(git worktree list --porcelain | head -1 | cut -d' ' -f2)
 ls .env.local* >/dev/null 2>&1 || cp "$demo"/.env.local* .
