@@ -182,6 +182,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
     app.state.board = board_service
     app.state.runner = runner
     app.state.live_hosts = live_hosts
+    app.state.hub = hub
 
     @app.get("/api/health")
     async def health():

@@ -143,12 +143,26 @@ export function useBoardSync(excalidrawAPI: any, canvasReady: boolean, { record,
   );
 
   // Start a local board session on load so the whiteboard, sample flow, and audit log work immediately.
+  // Passing ?session=<id> attaches directly to an existing session (used by evals and trace replays).
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
     loadConverter().catch(() => {});
+    const preset = new URLSearchParams(window.location.search).get("session");
+    if (preset) {
+      fetch(`/api/sessions/${encodeURIComponent(preset)}`)
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`Failed to load session (${res.status})`))))
+        .then((data) => {
+          setSessionId(preset);
+          setBoard(data.board);
+          setEvents(mergeTools([], data.logs || []));
+          connectWebSocket(preset);
+        })
+        .catch((err) => setErrorMsg(err.message));
+      return;
+    }
     ensureSession(false).catch((err) => setErrorMsg(err.message));
-  }, [ensureSession, setErrorMsg]);
+  }, [connectWebSocket, ensureSession, setErrorMsg]);
 
   useEffect(() => {
     return () => {
