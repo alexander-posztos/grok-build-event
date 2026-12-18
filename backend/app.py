@@ -58,15 +58,18 @@ class ConnectionHub:
             if not group:
                 self.sockets.pop(session_id, None)
 
+    # Returns how many browsers received the payload.
     async def broadcast(self, session_id, payload):
         dead = []
-        for ws in list(self.sockets.get(session_id, ())):
+        sockets = list(self.sockets.get(session_id, ()))
+        for ws in sockets:
             try:
                 await ws.send_json(payload)
             except Exception:
                 dead.append(ws)
         for ws in dead:
             self.disconnect(session_id, ws)
+        return len(sockets) - len(dead)
 
 
 def affected_item_ids(before, after):
@@ -119,7 +122,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
             if log["id"] == entry["id"]:
                 log["result"] = result
                 break
-        await hub.broadcast(
+        return await hub.broadcast(
             session_id,
             {
                 "type": "board_sync",
@@ -127,6 +130,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
                 "affected_ids": (
                     [] if before is None else affected_item_ids(before, board) + affected_stroke_ids(before, board)
                 ),
+                "log_id": entry["id"],
                 "board": board,
                 "logs": logs,
             },
@@ -294,7 +298,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
         if not hasattr(tool, "operate"):
             raise HTTPException(status_code=400, detail=f"Unknown tool: {tool_name}")
         try:
-            result = await runner.run(session_id, tool_name, req.args, lambda: tool.operate(board_service, session_id, **req.args))
+            result = await runner.run(session_id, tool_name, req.args, lambda: tool.operate(board_service, session_id, **req.args), agent=False)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
@@ -354,6 +358,8 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
                     store.set_selection(session_id, msg.get("selected_ids", []), msg.get("selected_edges", []))
                 elif msg.get("type") == "gesture":
                     await handle_gesture(session_id, msg.get("gesture"), msg.get("item_id"))
+                elif msg.get("type") == "layout_report":
+                    runner.verify.report(session_id, msg.get("log_id"), msg)
         except WebSocketDisconnect:
             pass
         finally:

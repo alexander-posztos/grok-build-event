@@ -13,6 +13,8 @@ import pydantic
 from livekit.agents.llm.utils import prepare_function_arguments
 from livekit.plugins.mazed._tools import run_tool, tool_name, tool_schemas
 
+from backend.verify_loop import STEP_LIMIT, STOP_NEXT
+
 # Percept-1 may retry a failing tool twice in one user turn. The third failure tells it to stop.
 MAX_RETRIES = 2
 
@@ -26,11 +28,16 @@ class ToolFeedback:
         self.failures = {}
         self.user_active = False
 
-    # A new user turn starts when the user starts speaking, and clears the retry counts.
+    # A new user turn starts when the user starts speaking.
     def user_speaking(self, active):
         if active and not self.user_active:
-            self.failures.clear()
+            self.new_turn()
         self.user_active = active
+
+    # A new user turn or a Mute All interruption clears the retry counts and the draw and verify step budget.
+    def new_turn(self):
+        self.failures.clear()
+        self.runner.verify.user_turn(self.session_id)
 
     async def dispatch(self, call):
         name = call.get("name") or ""
@@ -73,7 +80,9 @@ class ToolFeedback:
             "ok": False,
             "error": reason,
             "next": (
-                f"Retry {name} now with corrected arguments, before you speak to the user."
+                STOP_NEXT
+                if reason.startswith(STEP_LIMIT)
+                else f"Retry {name} now with corrected arguments, before you speak to the user."
                 if count <= MAX_RETRIES
                 else f"{name} failed {count} times in a row. Do not retry it. Tell the user in one short sentence what you could not do."
             ),

@@ -12,6 +12,7 @@ from livekit.plugins import mazed
 
 from backend.board import SPAN_KINDS, BoardError
 from backend.tools import TOOLS, inspect_board
+from backend.verify_loop import StepLimitReached, VerifyLoop, screen_status
 
 SYSTEM_INSTRUCTIONS = """You are a collaborative thinking partner on a shared Excalidraw whiteboard.
 Treat this as a natural discussion, not an interview, and keep replies short and conversational.
@@ -27,6 +28,7 @@ Mark up the board by hand as you talk: circle, underline, or point an arrow at t
 When a tool returns ok: false, do what its next field says, fixing the arguments from the options and ids it lists before you speak.
 Never mention internal IDs or tool names aloud. Act first, then check the returned state against
 the request before confirming. For corrections, inspect the board if the result is unclear.
+A multi-part drawing takes several tool calls in a row, so keep calling tools until all of it is on the board, and after each call read its screen status and look at the shared screen, fixing overlaps, arrows that cut through other items, or clipped text before you say it is done.
 If the available tools cannot do exactly what was asked, say so briefly and offer a concrete
 alternative. Never promise a future change or claim an unchanged result was a fix.
 To change, fix, or redraw an item, replace it with replace_item, or delete it and add the new one.
@@ -62,15 +64,26 @@ def mint_livekit_token(room_name, identity, name=None):
 
 
 class AuditedToolRunner:
-    """Executes board tools, records SQLite latency/audit logs, and notifies WS clients."""
+    """Executes board tools, records SQLite latency/audit logs, and notifies WS clients.
+
+    Agent calls (agent=True, the voice tools) also count against the per-turn step cap and
+    return with a "screen" status built from the browser's post-render layout report.
+    """
 
     def __init__(self, store, board_service, local_agent, on_board_changed=None):
         self.store = store
         self.board = board_service
         self.local_agent = local_agent
         self.on_board_changed = on_board_changed
+        self.verify = VerifyLoop()
 
-    async def run(self, session_id, tool_name, args, fn):
+    async def run(self, session_id, tool_name, args, fn, agent=True):
+        steps_left = None
+        if agent:
+            try:
+                steps_left = self.verify.take_step(session_id)
+            except StepLimitReached as exc:
+                raise ToolError(str(exc)) from exc
         started = time.perf_counter()
         # Snapshot the board so the sync can report which items this call touched.
         before = self.store.get_board(session_id)
@@ -88,15 +101,33 @@ class AuditedToolRunner:
                 raise ToolError(message) from exc
             raise
 
-        await self._record(session_id, tool_name, args, started, before, result)
+        rendered = await self._record(session_id, tool_name, args, started, before, result, expect_render=agent)
+        if rendered:
+            report = await self.verify.wait(*rendered)
+            if report is not None:
+                return {**result, "screen": screen_status(report, steps_left)}
         return result
 
-    async def _record(self, session_id, tool_name, args, started, before, result, error=None):
+    # Logs and broadcasts one call. With expect_render, returns (log_id, future) for the browser's layout report.
+    async def _record(self, session_id, tool_name, args, started, before, result, error=None, expect_render=False):
         latency_ms = (time.perf_counter() - started) * 1000.0
         summary = error if error is not None else TOOLS[tool_name].summarize(result)
         entry = self.store.log_tool(session_id, tool_name, args, summary, latency_ms, is_error=error is not None)
+        rendered = None
         if self.on_board_changed:
-            await self.on_board_changed(session_id, entry, result, before)
+            if expect_render:
+                rendered = (entry["id"], self.verify.expect(session_id, entry["id"]))
+            # Returns how many browsers will render the change. Without one there is no report to wait for.
+            try:
+                delivered = await self.on_board_changed(session_id, entry, result, before)
+            except BaseException:
+                delivered = 0
+                raise
+            finally:
+                if rendered and not delivered:
+                    self.verify.pending.pop(entry["id"], None)
+                    rendered = None
+        return rendered
 
     # The voice tools for one session, one per module in backend/tools.
     def build_tools(self, session_id):
@@ -194,6 +225,8 @@ class LiveSessionHost:
     async def set_paused(self, paused):
         resuming = self.paused and not paused
         self.paused = paused
+        if self.feedback:
+            self.feedback.new_turn()
         if not self.percept:
             return
         pause = f"\n\n{PAUSE_INSTRUCTIONS}" if paused else ""
