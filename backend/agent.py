@@ -42,7 +42,7 @@ To wipe everything, call clear_board.
 Never add a duplicate or a 'fixed' copy as a workaround for an edit.
 Keep sketches unlabeled unless they stand for named things.
 A named thing the user is designing (a table, service, component or step) is a rectangle with its name as the title, its details in the body, and the icon that fits it (database for a data store, server for a backend, check for tests, user for a person or role). Use a cylinder sketch only for a database or data store drawn as a picture, and give its cylinder shape a label with its name. A box with a shape name inside is not a drawing of it.
-Lay out the choices of an open decision as kind="option" items next to its question. Each one gets a symbol from its name unless you pass a fitting icon.
+Draw an open decision with add_decision, which puts the question in a diamond with one arrow to each option. Never point one option at another or at the question. To fix a decision drawn the wrong way, call add_decision with its existing question and options.
 When the user settles a decision, by circling an option or saying so, call settle_decision. It keeps one short line on the single Decisions card and clears the question and its options away."""
 
 
