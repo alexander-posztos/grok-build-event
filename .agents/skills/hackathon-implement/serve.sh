@@ -24,6 +24,20 @@ stop
 sleep 1
 
 demo=$(git worktree list --porcelain | head -1 | cut -d' ' -f2)
+
+# Free disk: remove other issue worktrees whose issue was closed over 10 minutes ago
+# (its thread is done by then), that are clean and have nothing unpushed.
+git fetch -q origin || true
+git worktree list --porcelain | awk '/^worktree/{w=$2} /^branch refs\/heads\/issue-/{sub("refs/heads/","",$2); print w, $2}' |
+while read -r w b; do
+  [ "$w" = "$PWD" ] && continue
+  n=${b#issue-}; n=${n%%-*}
+  closed=$(gh issue view "$n" --json closedAt --jq '.closedAt // ""' 2>/dev/null) || continue
+  [ -n "$closed" ] || continue
+  [ $(( $(date +%s) - $(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$closed" +%s) )) -gt 600 ] || continue
+  [ -z "$(git -C "$w" status --porcelain)" ] && [ "$(git rev-list --count origin/main.."$b")" = 0 ] || continue
+  git worktree remove --force "$w" && git branch -q -D "$b" && echo "removed finished worktree $b"
+done || true
 ls .env.local* >/dev/null 2>&1 || cp "$demo"/.env.local* .
 [ -d .venv ] || uv sync -q
 [ -d frontend/node_modules ] || (cd frontend && npm ci --silent)
