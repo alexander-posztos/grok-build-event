@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from livekit.plugins.mazed._tools import run_tool, tool_schemas
 
 from backend.app import affected_item_ids, create_app
+from backend.tools import add_item, inspect_board
 
 
 def make_client(tmp_path):
@@ -415,8 +416,8 @@ def test_mute_all_silences_percept_until_resumed(tmp_path):
     sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
     assert client.post(f"/api/sessions/{sid}/pause", json={"paused": True}).json() == {"paused": False}
     board = app.state.board
-    board.add_item(sid, title="Live group vote", body="Team votes openly", status="open")
-    board.add_item(sid, title="Paper ballots", status="struck")
+    add_item.operate(board, sid, title="Live group vote", body="Team votes openly", status="open")
+    add_item.operate(board, sid, title="Paper ballots", status="struck")
 
     host = LiveSessionHost(sid, "room", [], board)
     percept = host.percept = FakePercept()
@@ -612,7 +613,7 @@ def test_freehand_gestures_and_raw_strokes(tmp_path):
     # Strokes survive a reload, show up for the agent, and every call is audited.
     board = client.get(f"/api/sessions/{sid}").json()
     assert [s["gesture"] for s in board["board"]["strokes"]] == ["circle", "", "underline", "pointer_arrow"]
-    inspected = app.state.board.inspect_board(sid)["strokes"]
+    inspected = inspect_board.operate(app.state.board, sid)["strokes"]
     assert inspected[0] == {"id": stroke["id"], "gesture": "circle", "target_id": "n1", "label": "decide first"}
     logs = [log for log in board["logs"] if log["tool_name"] == "draw_freehand"]
     assert sum(log["is_error"] for log in logs) == 8

@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from backend.agent import AuditedToolRunner, LiveSessionHost, mint_livekit_token
 from backend.board import BoardError, BoardService
 from backend.db import DEFAULT_DB_PATH, Store
+from backend.tools import TOOLS
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".secrets" / ".env.local")
@@ -242,7 +243,7 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
     @app.get("/api/sessions/{session_id}/export", response_class=PlainTextResponse)
     async def export_session(session_id: str):
         try:
-            markdown = board_service.export_markdown(session_id)
+            markdown = TOOLS["export_decision_markdown"].operate(board_service, session_id)["markdown"]
         except BoardError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return PlainTextResponse(
@@ -254,20 +255,11 @@ def create_app(db_path=DEFAULT_DB_PATH, enable_live_voice=True):
     async def invoke_tool(session_id: str, tool_name: str, req: ToolCallRequest):
         if not store.get_session(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
-        dispatch = {
-            "add_item": lambda: board_service.add_item(session_id, **req.args),
-            "update_item": lambda: board_service.update_item(session_id, **req.args),
-            "connect_items": lambda: board_service.connect_items(session_id, **req.args),
-            "delete_items": lambda: board_service.delete_items(session_id, **req.args),
-            "strike_item": lambda: board_service.strike_item(session_id, **req.args),
-            "draw_freehand": lambda: board_service.draw_freehand(session_id, **req.args),
-            "inspect_board": lambda: board_service.inspect_board(session_id),
-            "export_decision_markdown": lambda: {"markdown": board_service.export_markdown(session_id)},
-        }
-        if tool_name not in dispatch:
+        tool = TOOLS.get(tool_name)
+        if not tool:
             raise HTTPException(status_code=400, detail=f"Unknown tool: {tool_name}")
         try:
-            result = await runner.run(session_id, tool_name, req.args, dispatch[tool_name])
+            result = await runner.run(session_id, tool_name, req.args, lambda: tool.operate(board_service, session_id, **req.args))
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {

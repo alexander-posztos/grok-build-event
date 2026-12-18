@@ -57,6 +57,12 @@ Add the flags from "Drive the app" until the shot shows the problem, and keep th
 
 Meet every criterion from step 1 with the smallest change. Put focused tests next to it. In files another thread is also changing, keep your edit small and local so both rebase cleanly.
 
+New tools and kinds are new files, found by file name, with no list to register them in:
+
+- A board tool is `backend/tools/<tool_name>.py` with `operate`, `build` and `summarize` (see `backend/tools/__init__.py`). Shared lookups and validation live in `backend/board.py`.
+- An item kind is `frontend/src/renderers/<kind>.ts` with a default export renderer (see `SceneContext` in `frontend/src/renderers/shared.ts`). Also add the kind to `VALID_KINDS` in `backend/board.py` and `ItemKind` in `frontend/src/types.ts`.
+- Neither imports another tool or renderer. Code two of them need goes in `backend/board.py` or `renderers/shared.ts`.
+
 ## 5. Verify
 
 ```bash
@@ -123,7 +129,7 @@ $D compare before.png after.png out.png 608,348,218,100 b:20,850,210,34 a:1378,1
 | Toolbar, items drawer, debug logs, export dialog | the icon buttons | `shot --click '[aria-label="..."]'` |
 | Phone layout | a narrow window | `shot --mobile` |
 | Settle and cross out | selecting an item on the canvas, or the items drawer | the drawer buttons through `--click`, or `tool`. Canvas items have no selector |
-| The agent's own tool wrappers (shapes JSON, duplicate guards) | asking the agent | `run_tool` in `tests/test_backend.py`. `tool` calls the board service directly and skips them |
+| The agent's own tool wrappers (shapes JSON, duplicate guards) | asking the agent | `run_tool` in `tests/test_backend.py`. `tool` runs the tool's `operate` directly and skips them |
 | Voice call, mute, mute all, screen share, what the agent says or hears | the phone button | not headless. See below |
 
 Anything on the last row needs a live call, which costs credits, so name it as not exercisable unless the issue is about it. When it is, start a call in Chromium launched with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<speech.wav>`, which loops the WAV as the microphone, or publish the WAV into the room from Python with `livekit.rtc` and read the agent's transcription stream. Say in the report which of the two you ran.

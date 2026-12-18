@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
-import { buildSceneElements, extractSelectedBoardIds } from "./excalidrawBridge";
-import { CAMERA_FIT, cameraTargets } from "./autoZoom";
+import { extractSelectedBoardIds } from "./excalidrawBridge";
 import { LiveKitCall, screenShareFailureMessage } from "./livekitCall";
 import type { ScreenShareSurface } from "./livekitCall";
+import { ControlRail } from "./ControlRail";
 import { DebugLogs } from "./DebugLogs";
-import { Icon } from "./icons";
 import { displayDetail, HISTORY_LIMIT, mergeTools, type DebugEvent } from "./logEvents";
-import type { BoardState, ToolLogEntry } from "./types";
+import type { ToolLogEntry } from "./types";
+import { useBoardSync } from "./useBoardSync";
 
 type DrawerTab = "none" | "items" | "logs";
 
@@ -20,20 +20,8 @@ const STATUS_LABEL: Record<string, string> = {
   struck: "STRUCK",
 };
 
-const SHARE_LABEL: Record<ScreenShareSurface, string> = {
-  monitor: "Stop sharing screen",
-  window: "Stop sharing window",
-  browser: "Stop sharing tab",
-  unknown: "Stop sharing",
-};
-
-// Icon-only toolbar buttons carry their name as tooltip and accessible label.
-const tip = (label: string) => ({ title: label, "aria-label": label });
-
 export default function App() {
   const [excalidrawAPI, setExcalidrawAPI] = useState<any>(null);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [board, setBoard] = useState<BoardState | null>(null);
   const [events, setEvents] = useState<DebugEvent[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [callStatus, setCallStatus] = useState<"idle" | "connecting" | "connected" | "error">("idle");
@@ -48,33 +36,10 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const wsRef = useRef<WebSocket | null>(null);
   const callRef = useRef<LiveKitCall>(new LiveKitCall());
   const lastSelectionKey = useRef<string>("");
-  const initializedRef = useRef(false);
   const exportCloseRef = useRef<HTMLButtonElement | null>(null);
   const sharePromptingRef = useRef(false);
-  // Item ids the latest agent tool call touched, framed once the scene is applied.
-  const focusIdsRef = useRef<string[]>([]);
-
-  useEffect(() => {
-    if (!board || !excalidrawAPI || !canvasReady) return;
-    const nudged: string[] = [];
-    const merged = buildSceneElements(
-      board.items,
-      board.edges,
-      excalidrawAPI.getSceneElements(),
-      (id) => nudged.push(id),
-      board.strokes,
-    );
-    excalidrawAPI.updateScene({ elements: merged });
-
-    // Items pushed aside by a placement are framed with the ones the call touched.
-    const focus = focusIdsRef.current;
-    const targets = cameraTargets(focus.length ? [...focus, ...nudged] : [], merged);
-    focusIdsRef.current = [];
-    if (targets.length) excalidrawAPI.scrollToContent(targets, CAMERA_FIT);
-  }, [board, excalidrawAPI, canvasReady]);
 
   const eventId = useRef(0);
   const record = useCallback((kind: "session" | "agent", message: string, error = false) => {
@@ -86,69 +51,16 @@ export default function App() {
     setEvents(previous => mergeTools(previous, logs));
   }, []);
 
-  const connectWebSocket = useCallback((sid: string) => {
-    if (wsRef.current) {
-      wsRef.current.close();
-    }
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws/${sid}`);
-    ws.onopen = () => {
-      if (ws === wsRef.current) record("session", "Board connected");
-    };
-    ws.onclose = (event) => {
-      if (ws === wsRef.current) record("session", "Board disconnected", !event.wasClean);
-    };
-    ws.onmessage = (event) => {
-      if (ws !== wsRef.current) return;
-      const msg = JSON.parse(event.data);
-      if (msg.type === "board_sync") {
-        // Only a live tool result carries a notice. Never replay errors from history.
-        const latest = msg.logs?.[0] as ToolLogEntry | undefined;
-        const message = latest?.result?.notice;
-        if (latest?.is_error && typeof message === "string") setNotice(message);
-        else if (msg.affected_ids?.length) setNotice(null);
-        focusIdsRef.current = msg.affected_ids || [];
-        setBoard(msg.board);
-        receiveLogs(msg.logs);
-      }
-    };
-    wsRef.current = ws;
-  }, [receiveLogs, record]);
-
-  const ensureSession = useCallback(
-    async (connectVoice: boolean) => {
-      setErrorMsg(null);
-      const res = await fetch("/api/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "Whiteboard session", connect_voice: connectVoice }),
-      });
-      if (!res.ok) {
-        throw new Error(`Failed to create session (${res.status})`);
-      }
-      const data = await res.json();
-      const sid = data.session.id as string;
-      setSessionId(sid);
-      setBoard(data.board);
-      setEvents(mergeTools([], data.logs || []));
-      connectWebSocket(sid);
-      return data;
-    },
-    [connectWebSocket],
-  );
-
-  // Start a local board session on load so the whiteboard, sample flow, and audit log work immediately.
-  useEffect(() => {
-    if (initializedRef.current) return;
-    initializedRef.current = true;
-    ensureSession(false).catch((err) => setErrorMsg(err.message));
-  }, [ensureSession]);
+  const { sessionId, board, setBoard, ensureSession, sendSelection } = useBoardSync(excalidrawAPI, canvasReady, {
+    record,
+    receiveLogs,
+    setEvents,
+    setNotice,
+    setErrorMsg,
+  });
 
   useEffect(() => {
     return () => {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.close();
-      }
       callRef.current.disconnect();
     };
   }, []);
@@ -304,12 +216,10 @@ export default function App() {
       if (key !== lastSelectionKey.current) {
         lastSelectionKey.current = key;
         setSelectedIds(nextIds);
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: "selection_changed", selected_ids: nextIds }));
-        }
+        sendSelection(nextIds);
       }
     },
-    [canvasReady, drawer],
+    [canvasReady, drawer, sendSelection],
   );
 
   const sendCrossOut = async (itemId: string) => {
@@ -489,67 +399,24 @@ export default function App() {
         </div>
       )}
 
-      <div className="control-rail" role="toolbar" aria-label="Session controls">
-        <span className={`status-dot ${callStatus}`} title={`Voice: ${callStatus}`} />
-        {callStatus === "connected" ? (
-          <>
-            <button
-              className={`btn btn-icon ${micEnabled ? "btn-active" : "btn-muted"}`}
-              onClick={handleToggleMic}
-              disabled={paused}
-              {...tip(micEnabled ? "Mute microphone" : "Unmute microphone")}
-            >
-              <Icon name={micEnabled ? "mic" : "micOff"} />
-            </button>
-            <button
-              className={`btn btn-icon ${paused ? "btn-paused" : ""}`}
-              onClick={handleTogglePause}
-              aria-pressed={paused}
-              {...tip(paused ? "Resume" : "Mute all")}
-            >
-              <Icon name={paused ? "play" : "pause"} />
-            </button>
-            <button
-              className={`btn btn-icon ${shareSurface ? "btn-active" : ""}`}
-              onClick={handleToggleShare}
-              {...tip(shareSurface ? SHARE_LABEL[shareSurface] : "Share screen")}
-            >
-              <Icon name="screen" />
-            </button>
-            <button className="btn btn-icon btn-danger btn-hangup" onClick={handleHangUp} {...tip("Hang up")}>
-              <Icon name="phone" />
-            </button>
-          </>
-        ) : (
-          <button
-            className="btn btn-icon btn-primary"
-            onClick={handleStartCall}
-            disabled={callStatus === "connecting"}
-            {...tip(callStatus === "connecting" ? "Connecting" : "Start call")}
-          >
-            <Icon name="phone" />
-          </button>
-        )}
-
-        {items.length === 0 && (
-          <button className="btn btn-icon" onClick={handleLoadSample} {...tip("Load sample board")}>
-            <Icon name="sample" />
-          </button>
-        )}
-
-        <button
-          className={`btn btn-icon ${drawer === "items" ? "btn-active" : ""}`}
-          onClick={() => setDrawer(drawer === "items" ? "none" : "items")}
-          aria-expanded={drawer === "items"}
-          {...tip(`Board items (${activeItems.length})`)}
-        >
-          <Icon name="list" />
-        </button>
-
-        <button className="btn btn-icon" onClick={handleExport} disabled={!sessionId} {...tip("Export Markdown")}>
-          <Icon name="download" />
-        </button>
-      </div>
+      <ControlRail
+        callStatus={callStatus}
+        micEnabled={micEnabled}
+        paused={paused}
+        shareSurface={shareSurface}
+        activeCount={activeItems.length}
+        boardEmpty={items.length === 0}
+        itemsOpen={drawer === "items"}
+        canExport={!!sessionId}
+        onStartCall={handleStartCall}
+        onToggleMic={handleToggleMic}
+        onTogglePause={handleTogglePause}
+        onToggleShare={handleToggleShare}
+        onHangUp={handleHangUp}
+        onLoadSample={handleLoadSample}
+        onToggleItems={() => setDrawer(drawer === "items" ? "none" : "items")}
+        onExport={handleExport}
+      />
 
       {drawer === "items" && (
         <aside className="side-drawer" aria-label="Board items">
