@@ -9,7 +9,6 @@ const STATUS_STYLE: Record<
     backgroundColor: string;
     strokeStyle: "solid" | "dashed";
     opacity: number;
-    badge: string;
   }
 > = {
   assumed: {
@@ -17,35 +16,30 @@ const STATUS_STYLE: Record<
     backgroundColor: "#f8fafc",
     strokeStyle: "dashed",
     opacity: 85,
-    badge: "ASSUMED",
   },
   open: {
     strokeColor: "#d97706",
     backgroundColor: "#fef3c7",
     strokeStyle: "solid",
     opacity: 100,
-    badge: "OPEN",
   },
   settled: {
     strokeColor: "#059669",
     backgroundColor: "#ecfdf5",
     strokeStyle: "solid",
     opacity: 100,
-    badge: "DECIDED",
   },
   flagged: {
     strokeColor: "#ea580c",
     backgroundColor: "#ffedd5",
     strokeStyle: "dashed",
     opacity: 100,
-    badge: "REVIEW",
   },
   struck: {
     strokeColor: "#e11d48",
     backgroundColor: "#fff1f2",
     strokeStyle: "dashed",
     opacity: 55,
-    badge: "STRUCK",
   },
 };
 
@@ -98,7 +92,7 @@ function sketchSkeletons(item: BoardItem, ox: number, oy: number, bounds: Return
       id: `sketch-${item.id}-title`,
       x: ox,
       y: oy,
-      text: `${item.id} · ${item.title}`,
+      text: item.title,
       fontSize: 13,
       fontFamily: 2,
       strokeColor: "#64748b",
@@ -260,7 +254,7 @@ export function buildSceneElements(
       return;
     }
 
-    const { height, blocks, padding } = layoutCard(item, CARD_W, style.badge);
+    const { height, blocks, padding } = layoutCard(item, CARD_W);
     const groupIds = [`card-${item.id}`];
     const note = item.kind === "note";
     const sticky = note && item.status === "assumed";

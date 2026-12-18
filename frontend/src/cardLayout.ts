@@ -38,7 +38,8 @@ function bullets(body: string, width: number) {
     .join("\n");
 }
 
-export function layoutCard(item: BoardItem, width: number, badge: string) {
+// Stacks a card's text blocks top to bottom. Status is shown by the card styling, not by text.
+export function layoutCard(item: BoardItem, width: number) {
   const inner = width - 2 * padding;
   const blocks: { text: string; fontSize: number; strokeColor: string; y: number }[] = [];
   let y = padding;
@@ -51,8 +52,7 @@ export function layoutCard(item: BoardItem, width: number, badge: string) {
     y += Math.ceil(value.split("\n").length * size * 1.3);
   }
 
-  add(`${item.id} · ${badge}`, 12, "#475569", 0);
-  add(item.title, 19, "#0f172a", 5);
+  add(item.title, 19, "#0f172a", 0);
   add(item.body, 15, "#1e293b", 8, item.kind === "bullet_list");
   if (item.recommendation) {
     add("RECOMMENDATION", 12, "#475569", 14);
