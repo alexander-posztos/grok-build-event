@@ -469,7 +469,7 @@ def test_voice_sketch_corrections_and_clear_requests(tmp_path):
         ws.receive_json()
         for tool, params in [
             ("update_item", {"item_id": item["id"], "title": title}),
-            ("add_item", {"title": title + " Fixed", **args}),
+            ("add_item", {"title": f" {title.upper()} ", **args}),
             ("strike_item", {"item_id": item["id"], "intent": "clear", "reason": "Remove all items"}),
             ("connect_items", {"from_id": item["id"], "to_id": item["id"]}),
         ]:
@@ -484,6 +484,26 @@ def test_voice_sketch_corrections_and_clear_requests(tmp_path):
     assert not call("strike_item", item_id=item["id"], intent="cross_out")["error"]
     assert call("strike_item", item_id=item["id"], intent="cross_out")["error"]
     assert len(app.state.store.list_items(sid)) == 2
+
+
+def test_sketch_duplicate_guard_needs_same_title_and_placement(tmp_path):
+    # Session a01d98d745 on 18 Dec: five unlabeled cylinders, then two placed next to one anchor.
+    _, app = make_client(tmp_path)
+    sid = app.state.store.create_session()["id"]
+    tools = app.state.runner.build_tools(sid)
+    cylinder = json.dumps([{"type": "cylinder", "x": 0, "y": 0, "width": 120, "height": 80}])
+
+    def add(title, **args):
+        args = {"title": title, "kind": "sketch", "shapes_json": cylinder, **args}
+        return asyncio.run(run_tool(tools, {"name": "add_item", "arguments": json.dumps(args)}))["error"]
+
+    for title in ("Users", "Orders", "Products", "Order Items", "Categories"):
+        assert not add(title)
+    assert not add("Products", near_id="n2", relation="right_of")
+    assert not add("Products", near_id="n2", relation="below")
+    assert add(" products ", near_id="n2", relation="below")
+    assert not add("PRODUCTS", near_id="n2", relation="below", allow_duplicate=True)
+    assert len(app.state.store.list_items(sid)) == 8
 
 
 def test_delete_items_removes_edges_spans_and_syncs_nothing_to_frame(tmp_path):

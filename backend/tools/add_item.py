@@ -153,9 +153,13 @@ def build(runner, session_id):
         def _call():
             shapes = parse_shapes_json(shapes_json)
             if kind == "sketch" and shapes and not allow_duplicate:
+                # A copy repeats the shapes, the placement and the title. Different things
+                # drawn with the same shapes are not copies.
+                key = (shapes, near_id.strip(), "between" if between else relation.strip(), title.strip().casefold())
                 for item in runner.store.list_items(session_id):
-                    if (item["status"] != "struck" and item["shapes"] == shapes
-                            and item["near_id"] == near_id.strip()):
+                    if item["status"] != "struck" and key == (
+                        item["shapes"], item["near_id"], item["placement"].get("relation", ""), item["title"].casefold()
+                    ):
                         raise BoardError(
                             f"Sketch {item['id']} already has these shapes. Do not copy it to make an edit.",
                             notice="That drawing is already on the board.",
