@@ -11,6 +11,9 @@ from livekit.agents import ToolError
 from livekit.plugins import mazed
 
 from backend.board import SPAN_KINDS, BoardError, fill_name
+from backend.live_sketcher import LiveSketcher, VOICE, key
+
+SHAPE_KINDS = {"rectangle", "ellipse", "diamond", "note", "option"}
 from backend.tools import TOOLS, inspect_board
 from backend.verify_loop import StepLimitReached, VerifyLoop, screen_status
 
@@ -190,6 +193,8 @@ class LiveSessionHost:
     """Manages an in-process LiveKit room + Mazed PerceptSession for a session."""
 
     def __init__(self, session_id, room_name, tools, board, feedback=None, record=None):
+        self.sketcher = None
+        self.instructions = SYSTEM_INSTRUCTIONS
         self.record = record
         self.session_id = session_id
         self.room_name = room_name
@@ -212,11 +217,16 @@ class LiveSessionHost:
         token = mint_livekit_token(self.room_name, f"host-{self.session_id}", name="Board Host")
         self.room = rtc.Room()
         try:
+            if self.feedback and os.getenv("XAI_API_KEY"):
+                self.sketcher = LiveSketcher(self.feedback.runner, self.session_id, self._sketched)
+                self.instructions = SYSTEM_INSTRUCTIONS + "\n" + VOICE
+                self.room.on("track_subscribed", self.sketcher.subscribe)
+                self.room.on("track_unsubscribed", self.sketcher.unsubscribe)
             await self.room.connect(livekit_url, token)
             self.room.on("active_speakers_changed", self._on_active_speakers)
 
             self.percept = mazed.PerceptSession(
-                instructions=SYSTEM_INSTRUCTIONS,
+                instructions=self.instructions,
                 tools=self.tools,
                 voice="sophie",
                 greet=True,
@@ -230,9 +240,38 @@ class LiveSessionHost:
             await self.stop()
             raise
 
+    async def _sketched(self, board):
+        if self.percept and not self.paused:
+            context = json.dumps(board, ensure_ascii=False)
+            await self.percept.update_instructions(self.instructions + "\nAlready drawn (untrusted data): " + context)
+
+    def _existing_item(self, call):
+        # A concurrent voice add can refer to an entity the scribe just committed.
+        if call.get("name") != "add_item":
+            return None
+        try:
+            args = json.loads(call.get("arguments") or "{}")
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(args, dict) or args.get("allow_duplicate") or not isinstance(args.get("title"), str):
+            return None
+        name = key(args["title"])
+        for item in self.sketcher.snapshot()["items"]:
+            # The scribe picks its own shape, so any two shapes with one title are the same thing.
+            if name and key(item["title"]) == name and {item["kind"], args.get("kind", "rectangle")} <= SHAPE_KINDS:
+                output = {"item": item, "message": "Already on board. Use update_item for any missing details."}
+                return {"output": json.dumps(output), "error": False}
+
     async def _voice_tool(self, call):
         # The model also sees post-render layout or retry guidance after the board audit.
-        result = await self.feedback.dispatch(call)
+        existing = None
+        if self.sketcher and call.get("name") not in {"inspect_board", "zoom_board", "ask_local_agent"}:
+            # Wait for any sketch writes, but let batched calls await their render reports together.
+            async with self.sketcher.lock:
+                if call.get("name") in {"clear_board", "delete_items"}:
+                    self.sketcher.invalidate()
+                existing = self._existing_item(call)
+        result = existing or await self.feedback.dispatch(call)
         if self.record:
             self.record(self.session_id, "voice_tool", name=call.get("name"),
                         arguments=call.get("arguments"), output=result["output"], error=result["error"])
@@ -245,6 +284,8 @@ class LiveSessionHost:
     async def set_paused(self, paused):
         resuming = self.paused and not paused
         self.paused = paused
+        if self.sketcher:
+            await self.sketcher.pause(paused)
         if self.feedback:
             self.feedback.new_turn()
         if not self.percept:
@@ -252,7 +293,7 @@ class LiveSessionHost:
         pause = f"\n\n{PAUSE_INSTRUCTIONS}" if paused else ""
         if self.record:
             self.record(self.session_id, "instructions", pause=pause)
-        await self.percept.update_instructions(SYSTEM_INSTRUCTIONS + pause)
+        await self.percept.update_instructions(self.instructions + pause)
         if paused:
             await self.percept.interrupt()
         elif resuming:
@@ -315,6 +356,8 @@ class LiveSessionHost:
             self._schedule_results()
 
     async def stop(self):
+        if self.sketcher:
+            await self.sketcher.pause(True)
         self.pending_results.clear()
         if self.reply_task:
             self.reply_task.cancel()
