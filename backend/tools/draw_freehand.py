@@ -87,7 +87,8 @@ def build(runner, session_id):
         """Draw a hand-drawn stroke on the whiteboard.
 
         To mark an item, set gesture to circle, underline, or pointer_arrow
-        and target_id to its real id (n1, n2, ...). The stroke is placed
+        and target_id to its real id (n1, n2, ...) returned by an earlier
+        add_item or inspect_board result in this conversation. The stroke is placed
         around the item for you. To sketch freely, leave gesture empty and
         pass points as [[x, y], ...] along the stroke: canvas coordinates,
         or offsets from the top-left corner of target_id when it is set.

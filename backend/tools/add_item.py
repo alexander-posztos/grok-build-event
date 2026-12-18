@@ -146,7 +146,15 @@ def build(runner, session_id):
             "between": between or [],
         }
 
+        # A failed add shifts every id the agent might have guessed for later items, so say so.
         def _call():
+            try:
+                return _add()
+            except BoardError as exc:
+                reason = f"{str(exc).rstrip('.')}. Later calls must not assume this item's id."
+                raise BoardError(reason, notice=exc.notice) from exc
+
+        def _add():
             shapes = parse_shapes_json(shapes_json)
             if kind == "sketch" and shapes and not allow_duplicate:
                 # A copy repeats the shapes, the placement and the title. Different things

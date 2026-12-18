@@ -55,7 +55,8 @@ def test_board_errors_carry_the_valid_options_and_ids(tmp_path):
     shapes = json.dumps([{"type": "hexagon", "x": 0, "y": 0}])
     shape = call("add_item", {"title": "Hex", "kind": "sketch", "shapes_json": shapes})
     assert "unknown type 'hexagon'" in shape["error"] and "cylinder" in shape["error"]
-    assert "kind must be one of" in call("add_item", {"title": "Hex", "kind": "hexagon"})["error"]
+    kind = call("add_item", {"title": "Hex", "kind": "hexagon"})["error"]
+    assert "kind must be one of" in kind and kind.endswith("'text']. Later calls must not assume this item's id.")
 
     unknown = call("update_item", {"item_id": "n99", "status": "open"})
     assert unknown["error"].startswith("Unknown item_id 'n99'")

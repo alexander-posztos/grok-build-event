@@ -480,6 +480,23 @@ def test_removed_items_are_not_reported_as_affected():
     assert affected_item_ids(board, {"items": board["items"][:1], "edges": []}) == []
 
 
+def test_prompt_and_id_docs_forbid_guessed_ids(tmp_path):
+    # Session a01d98d745 on 18 Dec: batched connects guessed the ids of adds that had failed.
+    from backend.agent import SYSTEM_INSTRUCTIONS
+
+    prompt = " ".join(SYSTEM_INSTRUCTIONS.split())
+    assert "Act first" not in prompt
+    assert (
+        "Only use item ids that a tool result has returned. Add items first and wait for their results before"
+        " connecting, placing or updating them. If an add fails, call inspect_board before using any id." in prompt
+    )
+    _, app = make_client(tmp_path)
+    schemas = tool_schemas(app.state.runner.build_tools(app.state.store.create_session()["id"]))
+    docs = {s["name"]: " ".join(s["description"].split()) for s in schemas}
+    for name in ("connect_items", "update_item", "delete_items", "draw_freehand"):
+        assert "returned by an earlier add_item or inspect_board result in this conversation" in docs[name], name
+
+
 def test_instructions_say_the_whiteboard_is_the_only_screen():
     from backend.agent import SYSTEM_INSTRUCTIONS
 

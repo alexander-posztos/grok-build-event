@@ -60,7 +60,8 @@ def build(runner, session_id):
 
         Use it when the user wants something gone or rejected. To change or
         redraw an item, use replace_item instead.
-        Pass item ids (n1, n2, ...) and/or stroke ids (s1, s2, ...) from inspect_board,
+        Pass item ids (n1, n2, ...) and/or stroke ids (s1, s2, ...) returned by an
+        earlier add_item or inspect_board result in this conversation,
         as a list or a comma-separated string, or "all" to clear the whole board.
         Ids that are no longer on the board are skipped and listed in missing_ids.
         To erase only a mark, pass its stroke id. Removing an item also removes

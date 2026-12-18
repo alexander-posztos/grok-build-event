@@ -98,7 +98,8 @@ def build(runner, session_id):
         """Update an existing whiteboard item's text, status, kind, or drawing in
         place. Renaming a sketch only changes its list entry, never its geometry.
 
-        item_id must be a real id (n1, n2, ...) from add_item or inspect_board.
+        item_id must be a real id (n1, n2, ...) returned by an earlier add_item
+        or inspect_board result in this conversation.
         kind switches the shape between rectangle, ellipse, diamond, text,
         bullet_list, note, and sketch. shapes_json replaces a sketch's shapes,
         in the same format as add_item, and is required to turn an item into a sketch.
