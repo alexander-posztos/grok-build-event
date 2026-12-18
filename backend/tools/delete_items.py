@@ -23,8 +23,7 @@ def build(runner, session_id):
     async def delete_items(item_ids: list[str]) -> dict:
         """Remove board items and freehand strokes, separately or together.
 
-        Use it when the user wants something gone or redrawn. Use strike_item
-        instead when they reject an idea that should stay visible, crossed out.
+        Use it when the user wants something gone, rejected or redrawn.
         Pass item ids (n1, n2, ...) and/or stroke ids (s1, s2, ...) from inspect_board.
         To erase only a mark, pass its stroke id. Removing an item also removes
         its attached strokes and arrows.

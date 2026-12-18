@@ -1,6 +1,6 @@
 import type { Relation } from "./placement";
 
-export type ItemStatus = "assumed" | "open" | "settled" | "struck" | "flagged";
+export type ItemStatus = "assumed" | "open" | "settled" | "flagged";
 // "card" is the old name for "rectangle" and still appears on stored boards.
 export type ItemKind =
   | "rectangle" | "ellipse" | "diamond" | "text" | "bullet_list" | "note" | "line" | "frame" | "sketch" | "option" | "card";

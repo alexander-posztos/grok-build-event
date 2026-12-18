@@ -1,8 +1,8 @@
 import type { BoardItem } from "../types";
-import { frameBox, strikeLine, type SceneContext } from "./shared";
+import { frameBox, type SceneContext } from "./shared";
 
 // A frame around the items it spans, drawn once they are placed. Excalidraw draws frames in
-// one fixed style, so a frame shows no status besides the cross-out.
+// one fixed style, so a frame shows no status.
 export default function frame(item: BoardItem, ctx: SceneContext) {
   return () => {
     const box = frameBox(item.spans.map((id) => ctx.placed.get(id)));
@@ -18,6 +18,5 @@ export default function frame(item: BoardItem, ctx: SceneContext) {
     ctx.frameBoxes.set(frameId, box);
     ctx.placed.set(item.id, box);
     for (const id of item.spans) ctx.frameOf.set(id, frameId);
-    if (item.status === "struck") ctx.skeletons.push(strikeLine(item.id, box.x, box.y, box.w, box.h));
   };
 }

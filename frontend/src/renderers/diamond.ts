@@ -1,6 +1,6 @@
 import { layoutText } from "../cardLayout";
 import type { BoardItem } from "../types";
-import { PAD, outline, statusStyle, strikeLine, textElements, type SceneContext } from "./shared";
+import { PAD, outline, statusStyle, textElements, type SceneContext } from "./shared";
 
 const DIAMOND_W = 300;
 
@@ -28,5 +28,4 @@ export default function diamond(item: BoardItem, ctx: SceneContext) {
   // Excalidraw reads x as the middle of center-aligned text.
   ctx.skeletons.push(...textElements(item, text.blocks, x + w / 2, y + (h - text.height) / 2, true, groupIds));
   // Stay inside the outline, which does not reach the corners.
-  if (item.status === "struck") ctx.skeletons.push(strikeLine(item.id, x + w / 4, y + h / 4, w / 2, h / 2, groupIds));
 }

@@ -31,7 +31,7 @@ type Props = {
   micEnabled: boolean;
   paused: boolean;
   shareSurface: ScreenShareSurface | null;
-  // Number of items not crossed out, shown in the items drawer button tooltip.
+  // Number of board items, shown in the items drawer button tooltip.
   activeCount: number;
   // The sample board button only shows on an empty board.
   boardEmpty: boolean;

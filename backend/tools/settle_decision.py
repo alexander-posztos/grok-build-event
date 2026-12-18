@@ -11,7 +11,7 @@ MAX_DECISION_CHARS = 30
 
 def find_decisions_card(board, session_id):
     for item in board.store.list_items(session_id):
-        if item["title"].lower() == DECISIONS_TITLE.lower() and item["kind"] == "rectangle" and item["status"] != "struck":
+        if item["title"].lower() == DECISIONS_TITLE.lower() and item["kind"] == "rectangle":
             return item
     return None
 

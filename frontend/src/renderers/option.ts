@@ -1,7 +1,7 @@
 import { layoutText } from "../cardLayout";
 import { iconFor, iconSkeletons } from "../optionIcons";
 import type { BoardItem } from "../types";
-import { CARD_W, PAD, outline, statusStyle, strikeLine, textElements, type SceneContext } from "./shared";
+import { CARD_W, PAD, outline, statusStyle, textElements, type SceneContext } from "./shared";
 
 const ICON = 40;
 const ICON_GAP = 14;
@@ -39,5 +39,4 @@ export default function option(item: BoardItem, ctx: SceneContext) {
   ctx.skeletons.push(
     ...textElements(item, text.blocks, x + PAD + ICON + ICON_GAP, y + (h - text.height) / 2, false, groupIds),
   );
-  if (item.status === "struck") ctx.skeletons.push(strikeLine(item.id, x + 10, y + 10, w - 20, h - 20, groupIds));
 }

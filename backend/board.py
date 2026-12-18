@@ -7,7 +7,7 @@ import math
 import re
 import time
 
-VALID_STATUSES = {"assumed", "open", "settled", "struck", "flagged"}
+VALID_STATUSES = {"assumed", "open", "settled", "flagged"}
 VALID_KINDS = {"rectangle", "ellipse", "diamond", "text", "bullet_list", "note", "line", "frame", "sketch", "option"}
 # A frame is drawn around the items it spans, a line runs between two of them.
 SPAN_KINDS = {"line", "frame"}

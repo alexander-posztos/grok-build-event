@@ -30,8 +30,6 @@ def operate(
     existing = board.resolve_item(session_id, item_id)
     item_id = existing["id"]
     if status is not None and status != "":
-        if status == "struck":
-            raise BoardError("Use strike_item to cross out an item so dependents are flagged")
         if status not in VALID_STATUSES:
             raise BoardError(f"status must be one of {sorted(VALID_STATUSES)}")
 

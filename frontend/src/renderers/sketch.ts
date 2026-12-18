@@ -10,7 +10,7 @@ export default function sketch(item: BoardItem, ctx: SceneContext) {
   const b = shapeBounds(item.shapes);
   let w = b.maxX - b.minX;
   let h = b.maxY - b.minY;
-  const prior = ctx.prior.filter((el) => !el.customData?.isStrikeOverlay);
+  const { prior } = ctx;
   const sameVersion = prior[0]?.customData?.sketchSource === JSON.stringify(item.shapes);
 
   let ox = 0;
@@ -33,21 +33,4 @@ export default function sketch(item: BoardItem, ctx: SceneContext) {
     ctx.skeletons.push(...sketchSkeletons(item, ox, oy, b));
   }
   ctx.placed.set(item.id, { x: ox, y: oy, w, h });
-
-  if (item.status === "struck") {
-    ctx.skeletons.push({
-      type: "line",
-      id: `strike-${item.id}`,
-      x: ox,
-      y: oy,
-      points: [
-        [0, 0],
-        [w, h],
-      ],
-      strokeColor: "#e11d48",
-      strokeWidth: 3,
-      roughness: 2,
-      customData: { boardItemId: item.id, isStrikeOverlay: true },
-    });
-  }
 }

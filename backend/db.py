@@ -103,6 +103,8 @@ class Store:
                 conn.execute("ALTER TABLE sessions ADD COLUMN selected_edges TEXT NOT NULL DEFAULT '[]'")
             if "placement" not in cols:
                 conn.execute("ALTER TABLE board_items ADD COLUMN placement TEXT NOT NULL DEFAULT '{}'")
+            # The struck status is gone, so items crossed out before then come back as open.
+            conn.execute("UPDATE board_items SET status = 'open', flag_reason = '' WHERE status = 'struck'")
 
     def _init_stroke_schema(self):
         # Agent freehand strokes. A stroke anchored to an item (target_id) is removed

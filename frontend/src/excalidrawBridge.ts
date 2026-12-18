@@ -164,10 +164,8 @@ export function buildSceneElements(
     if (el.id === `item-${itemId}` || firstBlock) {
       existingPos.set(itemId, { x: el.x, y: el.y });
     }
-    if (!cd.isStrikeOverlay) {
-      const c = corner.get(itemId);
-      corner.set(itemId, { x: Math.min(c?.x ?? el.x, el.x), y: Math.min(c?.y ?? el.y, el.y) });
-    }
+    const c = corner.get(itemId);
+    corner.set(itemId, { x: Math.min(c?.x ?? el.x, el.x), y: Math.min(c?.y ?? el.y, el.y) });
     drawnAt.set(itemId, cd.placedAt);
     const group = generatedByItem.get(itemId) || [];
     group.push(el);
@@ -338,7 +336,7 @@ export function buildSceneElements(
   };
 
   // Keep preserved sketches and agent and user freehand strokes above generated cards so
-  // drawings, circles, and cross-outs stay visible.
+  // drawings and circles stay visible.
   return [...converted.map(settle), ...preservedSketch.map(settle), ...freehand.strokes, ...userElements];
 }
 

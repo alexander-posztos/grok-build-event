@@ -1,6 +1,6 @@
 import { layoutText } from "../cardLayout";
 import type { BoardItem } from "../types";
-import { CARD_W, PAD, outline, statusStyle, strikeLine, textElements, type SceneContext } from "./shared";
+import { CARD_W, PAD, outline, statusStyle, textElements, type SceneContext } from "./shared";
 
 // Grows taller until the centered text fits inside the curve.
 export default function ellipse(item: BoardItem, ctx: SceneContext) {
@@ -28,5 +28,4 @@ export default function ellipse(item: BoardItem, ctx: SceneContext) {
   // Stay inside the outline, which does not reach the corners.
   const ix = w * 0.15;
   const iy = h * 0.15;
-  if (item.status === "struck") ctx.skeletons.push(strikeLine(item.id, x + ix, y + iy, w - 2 * ix, h - 2 * iy, groupIds));
 }

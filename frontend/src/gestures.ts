@@ -114,7 +114,7 @@ export function itemTargets(elements: readonly Element[]): Target[] {
   const skipped = new Set<string>();
   for (const el of elements) {
     const id = el.customData?.boardItemId;
-    if (el.isDeleted || !id || el.customData?.isStrikeOverlay) continue;
+    if (el.isDeleted || !id) continue;
     if (el.id === `item-${id}` && SKIPPED_ANCHORS.has(el.type)) skipped.add(id);
     const box = { x: el.x, y: el.y, w: el.width, h: el.height };
     const prev = boxes.get(id);

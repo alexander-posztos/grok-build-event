@@ -58,12 +58,6 @@ export const STATUS_STYLE: Record<
     strokeStyle: "dashed",
     opacity: 100,
   },
-  struck: {
-    strokeColor: "#e11d48",
-    backgroundColor: "#fff1f2",
-    strokeStyle: "dashed",
-    opacity: 55,
-  },
 };
 
 export const statusStyle = (item: BoardItem) => STATUS_STYLE[item.status] ?? STATUS_STYLE.assumed;
@@ -102,25 +96,6 @@ export function frameBox(members: (Box | undefined)[]): Box | undefined {
     y,
     w: Math.max(...boxes.map((b) => b.x + b.w)) + FRAME_PAD - x,
     h: Math.max(...boxes.map((b) => b.y + b.h)) + FRAME_PAD - y,
-  };
-}
-
-// The red cross-out stroke drawn over a struck item.
-export function strikeLine(itemId: string, x: number, y: number, w: number, h: number, groupIds: string[] = []) {
-  return {
-    type: "line",
-    id: `strike-${itemId}`,
-    groupIds,
-    x,
-    y,
-    points: [
-      [0, 0],
-      [w, h],
-    ],
-    strokeColor: "#e11d48",
-    strokeWidth: 2.5,
-    roughness: 1,
-    customData: { boardItemId: itemId, isStrikeOverlay: true },
   };
 }
 

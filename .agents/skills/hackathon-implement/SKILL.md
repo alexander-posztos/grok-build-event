@@ -115,7 +115,7 @@ $D shot $APP out.png                           # seeded board, 1440x900, zoomed 
 $D shot $APP out.png --mobile                  # 390x844
 $D shot $APP out.png --empty                   # fresh empty board
 $D shot $APP out.png --click .debug-toggle --wait .debug-logs
-$D shot $APP out.png --keep-camera --tool 'strike_item {"item_id":"Customer"}'   # tool call while the page is open
+$D shot $APP out.png --keep-camera --tool 'delete_items {"item_ids":["Customer"]}'   # tool call while the page is open
 $D compare before.png after.png out.png 608,348,218,100 b:20,850,210,34 a:1378,18,34,34
 ```
 
@@ -128,7 +128,7 @@ $D compare before.png after.png out.png 608,348,218,100 b:20,850,210,34 a:1378,1
 | Camera following the agent, failure notice | an agent change while the board is open | `shot --keep-camera --tool '...'` |
 | Toolbar, items drawer, debug logs, export dialog | the icon buttons | `shot --click '[aria-label="..."]'` |
 | Phone layout | a narrow window | `shot --mobile` |
-| Settle and cross out | selecting an item on the canvas, or the items drawer | the drawer buttons through `--click`, or `tool`. Canvas items have no selector |
+| Settle and delete | selecting an item on the canvas, or the items drawer | the drawer buttons through `--click`, or `tool`. Canvas items have no selector |
 | The agent's own tool wrappers (shapes JSON, duplicate guards) | asking the agent | `run_tool` in `tests/test_backend.py`. `tool` runs the tool's `operate` directly and skips them |
 | Voice call, mute, mute all, screen share, what the agent says or hears | the phone button | not headless. See below |
 

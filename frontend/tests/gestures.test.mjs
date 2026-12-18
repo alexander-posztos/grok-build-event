@@ -49,7 +49,6 @@ test("items are targets by the bounds of all their elements, lines and frames ar
   const elements = [
     { id: "item-n2", type: "rectangle", x: 400, y: 100, width: 264, height: 72, customData: { boardItemId: "n2" } },
     { id: "icon-n2-0", type: "ellipse", x: 390, y: 90, width: 30, height: 30, customData: { boardItemId: "n2" } },
-    { id: "strike-n2", type: "line", x: 0, y: 0, width: 2000, height: 2000, customData: { boardItemId: "n2", isStrikeOverlay: true } },
     { id: "item-n4", type: "frame", x: 0, y: 0, width: 900, height: 900, customData: { boardItemId: "n4" } },
     { id: "item-n5", type: "line", x: 0, y: 0, width: 90, height: 9, customData: { boardItemId: "n5" } },
     { id: "item-n6", type: "rectangle", x: 0, y: 0, width: 9, height: 9, isDeleted: true, customData: { boardItemId: "n6" } },

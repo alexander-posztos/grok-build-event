@@ -18,7 +18,6 @@ const STATUS_LABEL: Record<string, string> = {
   open: "OPEN",
   settled: "DECIDED",
   flagged: "REVIEW",
-  struck: "STRUCK",
 };
 
 export default function App() {
@@ -227,13 +226,13 @@ export default function App() {
     [canvasReady, drawer, sendSelection, onGestureChange, excalidrawAPI],
   );
 
-  const sendCrossOut = async (itemId: string) => {
+  const sendDelete = async (itemId: string) => {
     if (!sessionId) return;
     setErrorMsg(null);
-    const res = await fetch(`/api/sessions/${sessionId}/tools/strike_item`, {
+    const res = await fetch(`/api/sessions/${sessionId}/tools/delete_items`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ args: { item_id: itemId, reason: "Crossed out on board" } }),
+      body: JSON.stringify({ args: { item_ids: [itemId] } }),
     });
     if (res.ok) {
       const data = await res.json();
@@ -327,8 +326,6 @@ export default function App() {
   };
 
   const items = board?.items || [];
-  const activeItems = items.filter(item => item.status !== "struck");
-  const crossedOut = items.filter(item => item.status === "struck");
   const selectedItem = selectedIds.length === 1 ? items.find((i) => i.id === selectedIds[0]) : null;
 
   return (
@@ -373,16 +370,14 @@ export default function App() {
           {selectedItem && (
             <div className="selection-pill">
               <span>Selected {selectedItem.id}</span>
-              {selectedItem.status !== "settled" && selectedItem.status !== "struck" && (
+              {selectedItem.status !== "settled" && (
                 <button className="btn btn-active" onClick={() => sendSettle(selectedItem.id)}>
                   Settle
                 </button>
               )}
-              {selectedItem.status !== "struck" && (
-                <button className="btn btn-danger" onClick={() => sendCrossOut(selectedItem.id)}>
-                  Cross Out
-                </button>
-              )}
+              <button className="btn btn-danger" onClick={() => sendDelete(selectedItem.id)}>
+                Delete
+              </button>
             </div>
           )}
           {callStatus === "connected" && !shareSurface && !sharePrompting && (
@@ -409,7 +404,7 @@ export default function App() {
         micEnabled={micEnabled}
         paused={paused}
         shareSurface={shareSurface}
-        activeCount={activeItems.length}
+        activeCount={items.length}
         boardEmpty={items.length === 0}
         itemsOpen={drawer === "items"}
         canExport={!!sessionId}
@@ -426,7 +421,7 @@ export default function App() {
       {drawer === "items" && (
         <aside className="side-drawer" aria-label="Board items">
           <div className="drawer-header">
-            <span>Board Items ({activeItems.length})</span>
+            <span>Board Items ({items.length})</span>
             <button className="btn" onClick={() => setDrawer("none")}>
               Close
             </button>
@@ -435,7 +430,7 @@ export default function App() {
             {items.length === 0 ? (
               <span className="item-meta">No items yet. Start a call or load the sample board.</span>
             ) : (
-              activeItems.map((item) => (
+              items.map((item) => (
                 <div className="board-list-item" key={item.id}>
                   <div className="board-list-top">
                     <span>
@@ -453,30 +448,17 @@ export default function App() {
                   )}
                   {item.flag_reason && <div className="item-meta">{item.flag_reason}</div>}
                   <div className="item-actions">
-                    {item.status !== "settled" && item.status !== "struck" && (
+                    {item.status !== "settled" && (
                       <button className="btn" onClick={() => sendSettle(item.id)}>
                         Settle
                       </button>
                     )}
-                    {item.status !== "struck" && (
-                      <button className="btn" onClick={() => sendCrossOut(item.id)}>
-                        Cross Out
-                      </button>
-                    )}
+                    <button className="btn" onClick={() => sendDelete(item.id)}>
+                      Delete
+                    </button>
                   </div>
                 </div>
               ))
-            )}
-            {crossedOut.length > 0 && (
-              <details className="crossed-out">
-                <summary>Crossed out ({crossedOut.length})</summary>
-                {crossedOut.map(item => (
-                  <div className="board-list-item" key={item.id}>
-                    <s>{item.id} · {item.title}</s>
-                    {item.flag_reason && <div className="item-meta">{item.flag_reason}</div>}
-                  </div>
-                ))}
-              </details>
             )}
           </div>
         </aside>

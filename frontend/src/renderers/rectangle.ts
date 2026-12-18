@@ -1,6 +1,6 @@
 import { layoutText } from "../cardLayout";
 import type { BoardItem } from "../types";
-import { CARD_W, PAD, outline, statusStyle, strikeLine, textElements, type SceneContext } from "./shared";
+import { CARD_W, PAD, outline, statusStyle, textElements, type SceneContext } from "./shared";
 
 // Also draws legacy "card" items and any kind without a renderer of its own.
 export default function rectangle(item: BoardItem, ctx: SceneContext) {
@@ -24,5 +24,4 @@ export default function rectangle(item: BoardItem, ctx: SceneContext) {
     ...outline(item),
   });
   ctx.skeletons.push(...textElements(item, text.blocks, x + PAD, y + (h - text.height) / 2, false, groupIds));
-  if (item.status === "struck") ctx.skeletons.push(strikeLine(item.id, x + 10, y + 10, w - 20, h - 20, groupIds));
 }

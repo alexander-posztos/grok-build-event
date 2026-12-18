@@ -65,7 +65,7 @@ function LogRow({ event }: { event: DebugEvent }) {
       <div className="log-row">
         <div className="log-row-head">
           {event.kind === "agent" ? "Agent" : "Session"}
-          {error && <span className="badge badge-struck">Error</span>}
+          {error && <span className="badge badge-error">Error</span>}
           {time}
         </div>
         {displayDetail(message)}
@@ -76,7 +76,7 @@ function LogRow({ event }: { event: DebugEvent }) {
     <details className="log-row" onToggle={e => setExpanded(e.currentTarget.open)}>
       <summary>
         <strong>{displayDetail(tool.tool_name)}</strong>
-        <span className={`badge ${error ? "badge-struck" : "badge-settled"}`}>{error ? "Error" : "Success"}</span>
+        <span className={`badge ${error ? "badge-error" : "badge-settled"}`}>{error ? "Error" : "Success"}</span>
         <div className="log-row-head">{time} <span>{tool.latency_ms.toFixed(1)} ms</span></div>
         {displayDetail(tool.result_summary)}
       </summary>

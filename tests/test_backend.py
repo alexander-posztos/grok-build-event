@@ -62,38 +62,31 @@ def test_session_board_ripple_audit_and_export(tmp_path):
     )
     n4 = r4.json()["result"]["item"]["id"]
 
-    # Crossing out n1 flags n2 and n3 transitively, leaving n4 untouched.
-    strike = client.post(
-        f"/api/sessions/{session_id}/tools/strike_item",
-        json={"args": {"item_id": n1, "reason": "Founders dominate live votes"}},
+    flag = client.post(
+        f"/api/sessions/{session_id}/tools/update_item",
+        json={"args": {"item_id": n2, "status": "flagged"}},
     )
-    assert strike.status_code == 200
-    payload = strike.json()["result"]
-    assert payload["struck"]["status"] == "struck"
-    flagged_ids = {item["id"] for item in payload["flagged_dependents"]}
-    assert flagged_ids == {n2, n3}
-    assert payload["untouched_ids"] == [n4]
+    assert flag.status_code == 200
 
     # Audit log captures every tool call with latency_ms.
     logs = client.get(f"/api/sessions/{session_id}/logs").json()["logs"]
     assert len(logs) == 5
-    assert logs[0]["tool_name"] == "strike_item"
+    assert logs[0]["tool_name"] == "update_item"
     assert logs[0]["latency_ms"] >= 0
     assert logs[0]["is_error"] is False
 
-    # Markdown export includes settled, flagged, and struck sections.
+    # Markdown export groups settled, open, flagged, and assumed items.
     md = client.get(f"/api/sessions/{session_id}/export")
     assert md.status_code == 200
     text = md.text
     assert "# Q3 Roadmap" in text
     assert "## Decided" in text
     assert "Book room for Tuesday" in text
-    assert "## Needs Review (Affected by Cross-Out)" in text
+    assert "## Needs Review" in text
     assert "30-min voting block" in text
     assert "Use anonymous ranking (flips if team size is under 4)" in text
-    assert "## Crossed Out" in text
 
-    # update_item(status="struck") is rejected in favor of strike_item; unknown deps fail cleanly.
+    # The removed struck status is rejected; unknown deps fail cleanly.
     bad_strike = client.post(
         f"/api/sessions/{session_id}/tools/update_item",
         json={"args": {"item_id": n4, "status": "struck"}},
@@ -277,13 +270,6 @@ def test_connect_items_recovery_and_dedupe(tmp_path):
     failed = [l for l in logs if l["tool_name"] == "connect_items" and l["is_error"]]
     assert len(failed) == 2
 
-    # Striking the upstream item flags the connected dependent.
-    strike = client.post(
-        f"/api/sessions/{session_id}/tools/strike_item",
-        json={"args": {"item_id": a, "reason": "UI cut from v1"}},
-    ).json()["result"]
-    assert {f["id"] for f in strike["flagged_dependents"]} == {b}
-
 
 def test_relabel_disconnect_and_selected_arrows(tmp_path):
     client, app = make_client(tmp_path)
@@ -423,7 +409,6 @@ def test_mazed_tool_schemas_are_valid(tmp_path):
         "move_item",
         "arrange_items",
         "clear_board",
-        "strike_item",
         "draw_freehand",
         "inspect_board",
         "export_decision_markdown",
@@ -485,7 +470,6 @@ def test_board_sync_reports_the_items_each_tool_call_touched(tmp_path):
         assert affected("update_item", {"item_id": "n3", "status": "settled"}) == ["n3"]
         assert affected("connect_items", {"from_id": "n2", "to_id": "n3"}) == ["n2", "n3"]
         assert affected("connect_items", {"from_id": "n2", "to_id": "n3"}) == []
-        assert affected("strike_item", {"item_id": "n1"}) == ["n1", "n2", "n3"]
         assert affected("inspect_board", {}) == []
         assert affected("update_item", {"item_id": "missing"}) == []
 
@@ -524,7 +508,6 @@ def test_mute_all_silences_percept_until_resumed(tmp_path):
     assert client.post(f"/api/sessions/{sid}/pause", json={"paused": True}).json() == {"paused": False}
     board = app.state.board
     add_item.operate(board, sid, title="Live group vote", body="Team votes openly", status="open")
-    add_item.operate(board, sid, title="Paper ballots", status="struck")
 
     host = LiveSessionHost(sid, "room", [], board)
     percept = host.percept = FakePercept()
@@ -547,7 +530,6 @@ def test_mute_all_silences_percept_until_resumed(tmp_path):
     assert percept.calls[3:5] == [SYSTEM_INSTRUCTIONS, "interrupt"]
     kind, instructions = percept.calls[5]
     assert kind == "reply" and "- open: Live group vote (Team votes openly)" in instructions
-    assert "Paper ballots" not in instructions
     assert len(percept.calls) == 6
 
     # A redundant unpause does not start another turn.
@@ -576,7 +558,6 @@ def test_voice_sketch_corrections_and_clear_requests(tmp_path):
         for tool, params in [
             ("update_item", {"item_id": item["id"], "title": title}),
             ("add_item", {"title": f" {title.upper()} ", **args}),
-            ("strike_item", {"item_id": item["id"], "intent": "clear", "reason": "Remove all items"}),
             ("connect_items", {"from_id": item["id"], "to_id": item["id"]}),
         ]:
             assert call(tool, **params)["error"]
@@ -587,8 +568,6 @@ def test_voice_sketch_corrections_and_clear_requests(tmp_path):
             assert event["logs"][0]["result"]["notice"]
 
     assert not call("add_item", title=title, **args, allow_duplicate=True)["error"]
-    assert not call("strike_item", item_id=item["id"], intent="cross_out")["error"]
-    assert call("strike_item", item_id=item["id"], intent="cross_out")["error"]
     assert len(app.state.store.list_items(sid)) == 2
 
 
@@ -989,7 +968,7 @@ def test_canvas_gesture_makes_percept_react_without_speech(tmp_path):
     sid = client.post("/api/sessions", json={"connect_voice": False}).json()["session"]["id"]
     board = app.state.board
     add_item.operate(board, sid, title="Database?", kind="diamond", status="open")
-    add_item.operate(board, sid, title="PostgreSQL", kind="option", status="struck")
+    add_item.operate(board, sid, title="PostgreSQL", kind="option", status="open")
     sqlite = add_item.operate(board, sid, title="SQLite", kind="option", status="open")["item"]["id"]
     host = LiveSessionHost(sid, "room", [], board)
     percept = host.percept = FakePercept()
@@ -1004,7 +983,12 @@ def test_canvas_gesture_makes_percept_react_without_speech(tmp_path):
         [reply] = percept.replies
         assert 'circled "SQLite"' in reply and "settle_decision" in reply
         assert f"- {sqlite} option, open: SQLite" in reply and "- n1 diamond, open: Database?" in reply
-        assert "- n2 option, struck: PostgreSQL" in reply
+        assert "- n2 option, open: PostgreSQL" in reply
+
+        # Striking through an option has the agent delete it.
+        ws.send_json({"type": "gesture", "gesture": "strike", "item_id": "PostgreSQL"})
+        assert ws.receive_json()["logs"][0]["result_summary"] == "Struck through n2: PostgreSQL"
+        assert 'struck through "PostgreSQL"' in percept.replies[1] and "delete_items" in percept.replies[1]
 
         # Unknown gestures and items are ignored, and a paused agent stays silent.
         ws.send_json({"type": "gesture", "gesture": "wave", "item_id": sqlite})
@@ -1014,4 +998,4 @@ def test_canvas_gesture_makes_percept_react_without_speech(tmp_path):
         sync = ws.receive_json()
         assert sync["logs"][0]["result_summary"] == "Struck through n2: PostgreSQL"
         assert sync["logs"][0]["args"]["agent_reacts"] is False
-        assert len(percept.replies) == 1
+        assert len(percept.replies) == 2

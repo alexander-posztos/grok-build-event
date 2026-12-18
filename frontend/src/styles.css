@@ -410,7 +410,7 @@ body,
   color: #9a3412;
 }
 
-.badge-struck {
+.badge-error {
   background: #ffe4e6;
   color: #9f1239;
 }
@@ -486,12 +486,6 @@ body,
   padding: 8px 12px;
   font-size: 13px;
   max-width: 420px;
-}
-
-.crossed-out summary {
-  cursor: pointer;
-  font-size: 13px;
-  padding: 6px 0;
 }
 
 .board-notice {

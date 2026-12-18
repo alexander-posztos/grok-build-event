@@ -153,7 +153,7 @@ def build(runner, session_id):
                 # drawn with the same shapes are not copies.
                 key = (shapes, near_id.strip(), "between" if between else relation.strip(), title.strip().casefold())
                 for item in runner.store.list_items(session_id):
-                    if item["status"] != "struck" and key == (
+                    if key == (
                         item["shapes"], item["near_id"], item["placement"].get("relation", ""), item["title"].casefold()
                     ):
                         raise BoardError(

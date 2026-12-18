@@ -16,9 +16,8 @@ def operate(board, session_id):
     sections = [
         ("Decided", "settled"),
         ("Open Decisions", "open"),
-        ("Needs Review (Affected by Cross-Out)", "flagged"),
+        ("Needs Review", "flagged"),
         ("Agent Assumptions", "assumed"),
-        ("Crossed Out", "struck"),
     ]
     lines = [f"# {state['session']['title']}", ""]
     items_by_status = {status: [] for _, status in sections}

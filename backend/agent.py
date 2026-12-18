@@ -29,7 +29,6 @@ Never mention internal IDs or tool names aloud. Act first, then check the return
 the request before confirming. For corrections, inspect the board if the result is unclear.
 If the available tools cannot do exactly what was asked, say so briefly and offer a concrete
 alternative. Never promise a future change or claim an unchanged result was a fix.
-Crossing out keeps an item visible. Never use it to erase, clear, or replace drawings.
 Never add a duplicate or a 'fixed' copy as a workaround for an edit.
 Keep sketches unlabeled unless they stand for named things.
 A named thing the user is designing (a table, service, component or step) is a rectangle with its name as the title and its details in the body. Use a cylinder sketch only for a database or data store drawn as a picture, and give its cylinder shape a label with its name. A box with a shape name inside is not a drawing of it.
@@ -127,12 +126,11 @@ GESTURE_INSTRUCTIONS = {
 If it is an option of an open decision, call settle_decision now with a line like "Topic: {title}" and remove_ids holding that decision's question and all of its options, then confirm the pick in one short sentence.
 Otherwise say in one short sentence what you take the circle to mean.""",
     "strike": """The user just struck through "{title}" ({id}) on the board without speaking. Take it as rejecting it.
-Call strike_item on it with intent "reject", then react in one short sentence. If one option of its decision is left, ask whether to settle on it.""",
+Call delete_items on it, then react in one short sentence. If one option of its decision is left, ask whether to settle on it.""",
 }
 
 
 # The turn Percept-1 takes on a canvas gesture: what was marked, and the board with real ids to act on.
-# Struck options stay listed, so settling a decision can clear them too.
 def gesture_prompt(gesture, item, board):
     lines = [
         f"- {it['id']} {it['kind']}, {it['status']}: {it['title']}"
